@@ -1,0 +1,5 @@
+Local.xcconfig
+ModelTrend.xcodeproj/xcuserdata/
+ModelTrend.xcodeproj/project.xcworkspace/xcuserdata/
+build/
+ModelData/.build/

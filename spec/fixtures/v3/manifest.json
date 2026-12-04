@@ -1,0 +1,45 @@
+{
+ "format_version": 3,
+ "generated_at": "2026-12-01T06:00:00Z",
+ "grids": {
+  "gfs": {
+   "lon_min": -100.0,
+   "lat_max": 40.0,
+   "dlon": 1.0,
+   "dlat": 1.0,
+   "nx": 10,
+   "ny": 8
+  }
+ },
+ "fields": {
+  "t2m": {
+   "units": "°C",
+   "kind": "instant",
+   "models": [
+    "gfs"
+   ]
+  },
+  "apcp": {
+   "units": "mm",
+   "kind": "accum",
+   "models": [
+    "gfs"
+   ]
+  }
+ },
+ "models": {
+  "gfs": {
+   "runs": [
+    {
+     "run": "2026120100",
+     "complete": true,
+     "steps": [
+      0,
+      1,
+      3
+     ]
+    }
+   ]
+  }
+ }
+}

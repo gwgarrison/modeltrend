@@ -1,0 +1,5 @@
+out/
+*.grib2
+*.idx
+.venv/
+__pycache__/

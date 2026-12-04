@@ -1,0 +1,64 @@
+import ModelData
+import SwiftUI
+
+struct ContentView: View {
+    @Environment(AppModel.self) private var app
+    @State private var showAdvanced = false
+
+    var body: some View {
+        ZStack {
+            MapView(image: app.image, def: app.gridDef, point: app.point) { app.setPoint($0) }
+                .ignoresSafeArea()
+            VStack(spacing: 0) {
+                HeadlineCard(showAdvanced: $showAdvanced)
+                Spacer()
+                if let status = app.status {
+                    Text(status)
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .padding()
+                    Button("Retry") { Task { await app.refreshManifest() } }
+                        .buttonStyle(.borderedProminent)
+                    Spacer()
+                }
+                ControlsPanel()
+            }
+        }
+        .sheet(isPresented: $showAdvanced) { AdvancedSheet() }
+    }
+}
+
+struct HeadlineCard: View {
+    @Environment(AppModel.self) private var app
+    @Binding var showAdvanced: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.headline.isEmpty ? " " : app.headline)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if app.isLoading { ProgressView() }
+            Button { showAdvanced = true } label: {
+                Image(systemName: "slider.horizontal.3").font(.title3)
+            }
+            .accessibilityLabel("Advanced")
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal)
+        .padding(.top, 4)
+    }
+
+    private var subtitle: String {
+        let place = app.pointName ?? String(format: "%.2f, %.2f", app.point.latitude, app.point.longitude)
+        return "\(place) · \(ModelName.display(app.model)) · long-press the map to move the point"
+    }
+}

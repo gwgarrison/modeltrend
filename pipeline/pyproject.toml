@@ -1,0 +1,26 @@
+[project]
+name = "modeltrend-pipeline"
+version = "0.1.0"
+description = "modeltrend server pipeline: GRIB -> spec-format grids + manifest"
+requires-python = "==3.12.*"
+dependencies = [
+    "herbie-data",
+    "xarray",
+    "cfgrib",
+    "eccodes",
+    "numpy",
+    "matplotlib",
+    "cartopy",
+    "scipy",
+    "pyproj",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

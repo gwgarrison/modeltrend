@@ -1,0 +1,39 @@
+name: ModelTrend
+options:
+  bundleIdPrefix: com.manicmutt
+  deploymentTarget:
+    iOS: "18.0"
+configFiles:
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
+packages:
+  ModelData:
+    path: ModelData
+targets:
+  ModelTrend:
+    type: application
+    platform: iOS
+    sources:
+      - path: ModelTrend
+        type: syncedFolder
+    dependencies:
+      - package: ModelData
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDisplayName: ModelTrend
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocationWhenInUseUsageDescription: Shows how the forecast for your location is changing from run to run.
+        NSLocalNetworkUsageDescription: Loads forecast data from your Mac during development.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        DevDataBaseURL: http://$(DEV_DATA_HOST):8000/
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.manicmutt.modeltrend
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"

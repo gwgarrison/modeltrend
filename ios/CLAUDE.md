@@ -1,0 +1,55 @@
+# ios/ — Swift consumer app
+
+Reads files exactly per `../spec/data-format.md`. That spec wins over anything here.
+
+## Stack
+- SwiftUI, MapKit, Swift 6 (strict concurrency), iOS 18+
+- Local Swift package `ModelData` holds all non-UI logic so it can be tested with
+  `swift test` (no simulator):
+  - manifest decoding (Codable)
+  - grid decoding: raw DEFLATE via Apple `Compression` (`COMPRESSION_ZLIB`) → `[Float16]`
+  - window totals for accum fields: `acc[valid] − acc[window_start]`, clamped ≥ 0
+    (spec v3 §5; at most 2 files per run) and run-to-run differences
+  - point lookup (lat/lon → grid value) for the location headline
+- Rendering: phase 4a CGImage overlay (`MKOverlay` + renderer) as fallback;
+  phase 4b Metal: upload grid as `r16Float` texture, color via 1D color-ramp
+  texture in a fragment shader; same shader handles forecast and difference modes.
+
+## Commands
+```
+cd ios/ModelData && swift test
+cd ios && xcodegen generate            # after editing project.yml (never hand-edit .pbxproj)
+xcodebuild -scheme ModelTrend -destination 'platform=iOS Simulator,id=<udid>' -derivedDataPath build build
+# serve pipeline output for the app (from repo root):
+python3 -m http.server 8000 --bind 0.0.0.0 -d pipeline/out
+# screenshot helpers (launch args are a dev hook in AppModel.applyLaunchArguments):
+xcrun simctl launch --terminate-running-process <udid> com.manicmutt.modeltrend -initialModel hrrr -initialField t2m -initialMode Change
+xcrun simctl io <udid> screenshot shot.png
+```
+(Simulator names are ambiguous across runtimes; use `xcrun simctl list devices` and pass `id=`.)
+
+## Project file
+`project.yml` (XcodeGen) is the source of truth; `ModelTrend/` is an Xcode synced folder,
+so new files are picked up without regenerating. Avoid hand-editing `.pbxproj`.
+`Info.plist` lives in `Config/` (outside the synced folder, or Xcode copies it as a resource).
+`Local.xcconfig` (gitignored; template `Local.xcconfig.example`) holds `DEVELOPMENT_TEAM`
+and `DEV_DATA_HOST` (the Mac's `<LocalHostName>.local`, used by a phone to reach the dev server).
+
+## Data source
+- Base URL is configurable (`DataSource.baseURL`): dev = local folder or
+  `python -m http.server` on the Mac; prod = CDN.
+- Poll `manifest.json` (short cache); grid files are immutable → cache on disk by path.
+  Caches from older spec layouts (`<host>/v2/`) are deleted at launch.
+- Simulator default `http://localhost:8000/`; device default `http://$(DEV_DATA_HOST):8000/`
+  (plain HTTP allowed only for local hosts via `NSAllowsLocalNetworking`; first launch shows
+  the Local Network prompt). Overridable under Advanced → Data source.
+
+## UI model
+- Primary controls: **valid time** slider and **run** slider. Trend loop = playing the run slider.
+- Toggle: Forecast ↔ Change (difference vs. previous run or vs. a chosen run).
+- Location headline card at top. Model/field pickers kept simple; "Advanced" reveals the rest.
+- Display units: °F, inches, mph by default (convert from spec units).
+
+## Rules
+- `ModelData` tests must decode `../spec/fixtures/` and match the same expected values as the Python tests.
+- Never block the main actor on decoding; decode off-main and cache.
