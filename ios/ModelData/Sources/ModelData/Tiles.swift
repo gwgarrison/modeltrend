@@ -93,9 +93,10 @@ public struct MapLayer: Sendable {
     public let b: LayerGrid?
     public let params: RenderParams
     public let scale: ColorScale
+    public let alpha: Float  // overlay opacity (light appearance)
 
-    public init(a: LayerGrid, b: LayerGrid?, params: RenderParams, scale: ColorScale) {
-        self.a = a; self.b = b; self.params = params; self.scale = scale
+    public init(a: LayerGrid, b: LayerGrid?, params: RenderParams, scale: ColorScale, alpha: Float = 0.85) {
+        self.a = a; self.b = b; self.params = params; self.scale = scale; self.alpha = alpha
     }
 
     public var def: GridDef { a.grid.def }

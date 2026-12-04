@@ -223,7 +223,8 @@ final class AppModel {
         }
         let params = RenderParams(mode: mode == .forecast ? .forecast : .change,
                                   affine: display.affine, smooth: !showGridCells)
-        layer = MapLayer(a: a, b: b, params: params, scale: scale)
+        let alpha = mode == .forecast ? display.overlayAlpha : FieldDisplay.changeOverlayAlpha
+        layer = MapLayer(a: a, b: b, params: params, scale: scale, alpha: alpha)
     }
 
     private func updateHeadline() {

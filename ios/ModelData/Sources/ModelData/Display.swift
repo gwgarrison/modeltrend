@@ -15,6 +15,27 @@ public struct FieldDisplay: Sendable {
 
     public func convert(_ v: Float) -> Float { affine.apply(v) }
 
+    /// Values labelled under the Forecast legend (display units).
+    public var legendTicks: [Float] {
+        switch id {
+        case FieldID.apcp: return [0.1, 0.5, 1, 2, 4, 10]
+        case FieldID.snow10: return [1, 3, 6, 12, 24]
+        case FieldID.t2m: return [0, 32, 50, 70, 90]
+        case FieldID.refc: return [10, 20, 30, 40, 50, 60, 70]
+        case FieldID.gust: return [15, 25, 35, 45, 60, 80]
+        case FieldID.z500: return [510, 540, 570, 595]
+        default: return []
+        }
+    }
+
+    /// Overlay opacity in Forecast mode: fields that cover everything are lighter so roads
+    /// and labels show through; sparse fields (precip, radar...) are stronger.
+    public var overlayAlpha: Float {
+        id == FieldID.t2m || id == FieldID.z500 ? 0.65 : 0.85
+    }
+
+    public static let changeOverlayAlpha: Float = 0.85
+
     /// Units as words, for the legend (the field name is already on the selected chip).
     public var unitName: String {
         switch id {
@@ -143,15 +164,15 @@ public struct ColorScale: Sendable {
 
     // snow, inches
     public static let snow = ColorScale(stops: [
-        .init(0.1, 0xbdd7e7), .init(1, 0x6baed6), .init(2, 0x3182bd), .init(3, 0x08519c),
+        .init(0.1, 0x9ecae1), .init(1, 0x6baed6), .init(2, 0x3787c0), .init(3, 0x08519c),
         .init(4, 0x6a51a3), .init(6, 0x9e9ac8), .init(8, 0xe7298a), .init(12, 0xce1256),
-        .init(18, 0x91003f), .init(24, 0x4d004b),
+        .init(18, 0x91003f), .init(24, 0x7a0177),
     ], stepped: true, transparentBelow: true)
 
-    // °F
+    // °F. Two stops at 32: blue below freezing, green from 32 up (a hard line, not a blend).
     public static let temperature = ColorScale(stops: [
         .init(-20, 0xf0e6ff), .init(0, 0x9e6bd9), .init(15, 0x3b4cc0), .init(32, 0x7fb6f0),
-        .init(33, 0x9ad9a0), .init(50, 0xf3e98a), .init(70, 0xf39b4a), .init(90, 0xd7301f),
+        .init(32, 0x9ad9a0), .init(50, 0xf3e98a), .init(70, 0xf39b4a), .init(90, 0xd7301f),
         .init(110, 0x67000d),
     ], stepped: false, transparentBelow: false)
 
@@ -182,13 +203,16 @@ public struct ColorScale: Sendable {
         let pos = positiveIsBlue ? blue : red, neg = positiveIsBlue ? red : blue
         let deadband = limit * 0.05
         var stops: [Stop] = []
+        // The palest tints (k = 0) are half-transparent, so small changes stay subtle on both
+        // light and dark maps instead of washing large areas white.
+        let inner: UInt8 = 140
         for (k, c) in neg.enumerated().reversed() {  // most negative first
-            stops.append(.init(-limit * Float(k + 1) / Float(neg.count), c))
+            stops.append(.init(-limit * Float(k + 1) / Float(neg.count), c, alpha: k == 0 ? inner : 255))
         }
         stops.append(.init(-deadband, 0xf7f7f7, alpha: 0))
         stops.append(.init(deadband, 0xf7f7f7, alpha: 0))
         for (k, c) in pos.enumerated() {
-            stops.append(.init(limit * Float(k + 1) / Float(pos.count), c))
+            stops.append(.init(limit * Float(k + 1) / Float(pos.count), c, alpha: k == 0 ? inner : 255))
         }
         return ColorScale(stops: stops, stepped: false, transparentBelow: false)
     }

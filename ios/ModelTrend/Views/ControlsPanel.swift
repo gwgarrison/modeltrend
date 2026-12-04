@@ -19,7 +19,7 @@ struct ControlsPanel: View {
                 }
             }
 
-            Legend(scale: app.scale, display: app.display, mode: app.mode)
+            LegendView(layout: LegendLayout.make(display: app.display, change: app.mode == .change))
 
             // Valid time
             if app.validTimes.count > 1 {
@@ -61,45 +61,5 @@ struct ControlsPanel: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal)
         .padding(.bottom, 4)
-    }
-}
-
-struct Legend: View {
-    let scale: ColorScale
-    let display: FieldDisplay
-    let mode: MapMode
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 0) {
-                ForEach(Array(scale.stops.enumerated()), id: \.offset) { _, s in
-                    let c = scale.color(s.value + 1e-4)
-                    Rectangle()
-                        .fill(Color(red: Double(c.0) / 255, green: Double(c.1) / 255, blue: Double(c.2) / 255,
-                                    opacity: max(Double(c.3) / 255, 0.08)))
-                }
-            }
-            .frame(height: 8)
-            .clipShape(Capsule())
-            HStack {
-                Text(label(scale.stops.first?.value))
-                Spacer()
-                Text(mode == .change ? changeHint : display.unitName)
-                Spacer()
-                Text(label(scale.stops.last?.value))
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-        }
-    }
-
-    private var changeHint: String {
-        display.positiveIsBlue ? "blue = newer run wetter" : "red = newer run higher"
-    }
-
-    private func label(_ v: Float?) -> String {
-        guard let v else { return "" }
-        let s = display.format(v)
-        return mode == .change && v > 0 ? "+" + s : s
     }
 }

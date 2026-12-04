@@ -6,6 +6,7 @@ import SwiftUI
 struct MapView: UIViewRepresentable {
     var layer: MapLayer?
     var point: CLLocationCoordinate2D
+    @Environment(\.colorScheme) private var colorScheme
     var onLongPress: (CLLocationCoordinate2D) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onLongPress: onLongPress) }
@@ -43,6 +44,9 @@ struct MapView: UIViewRepresentable {
             c.renderer = nil
             map.addOverlay(o, level: .aboveRoads)
         }
+        // Colors blended over a dark basemap look muddy at the same opacity: a bit stronger there.
+        c.alpha = CGFloat(min((layer?.alpha ?? 0.85) + (colorScheme == .dark ? 0.1 : 0), 1))
+        c.renderer?.alpha = c.alpha
         c.layer = layer
         c.renderer?.layer = layer
     }
@@ -53,6 +57,7 @@ struct MapView: UIViewRepresentable {
         var overlay: GridOverlay?
         var renderer: GridOverlayRenderer?
         var layer: MapLayer?
+        var alpha: CGFloat = 0.85
         let pin = MKPointAnnotation()
 
         init(onLongPress: @escaping (CLLocationCoordinate2D) -> Void) {
@@ -61,7 +66,7 @@ struct MapView: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
             let r = GridOverlayRenderer(overlay: overlay)
-            r.alpha = 0.8
+            r.alpha = alpha
             r.layer = layer
             renderer = r
             return r
