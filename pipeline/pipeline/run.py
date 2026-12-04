@@ -3,6 +3,7 @@
     uv run python -m pipeline.run --model gfs --run latest --out ./out [--max-fhr 12]
     uv run python -m pipeline.run --model hrrr --backfill 6 --out ./out
     uv run python -m pipeline.run --model ecmwf --run 2026120112 --out ./out
+    uv run python -m pipeline.run --model gfs --store b2      # bucket from B2_* env vars
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import deaccum, writer
+from .store import LocalStore, Store, open_store
 from .decode import StepMessages, to_spec_units
 from .regrid import SPEC_GRIDS, make_regridder
 from .sources import FIELD_META, MAX_FHR, MODELS, ModelSpec, fetch_step, latest_run
@@ -110,17 +112,25 @@ def _entry(run: str, steps: list[int], expected: list[int]) -> writer.RunEntry:
     return writer.RunEntry(run=run, complete=steps == expected, steps=steps)
 
 
-def _files_present(out: Path, spec: ModelSpec, run: str, steps: list[int]) -> bool:
+def _files_present(out: Store, spec: ModelSpec, run: str, steps: list[int]) -> bool:
+    """Local folders only: a bucket trusts its manifest (grids are always uploaded before the
+    manifest that lists them) because each existence check costs a download request."""
+    if not isinstance(out, LocalStore):
+        return True
     for k, s in enumerate(steps):
         for f in spec.fields:
             if FIELD_META[f]["kind"] == "accum" and k == 0:
                 continue
-            if not writer.grid_path(out, spec.name, run, f, s).exists():
+            if not out.exists(writer.grid_key(spec.name, run, f, s)):
                 return False
     return True
 
 
-def process_run(spec: ModelSpec, init: pd.Timestamp, out: Path, max_fhr: int) -> writer.RunEntry:
+def process_run(spec: ModelSpec, init: pd.Timestamp, out: Store | Path, max_fhr: int,
+                deadline: float | None = None) -> writer.RunEntry:
+    """Process (or resume) one run. `deadline` (time.monotonic) stops before starting a new
+    step once passed; what's done is published and the next invocation resumes."""
+    out = writer.as_store(out)
     run = f"{init:%Y%m%d%H}"
     expected = spec.steps(init.hour, max_fhr)
     existing = writer.manifest_run(out, spec.name, run)
@@ -143,16 +153,21 @@ def process_run(spec: ModelSpec, init: pd.Timestamp, out: Path, max_fhr: int) ->
         _, state = derive(StepMessages(msgs, done[-1]), None)
         if done[-1] != done[0]:
             # continue the running sums from what was written (one extra Float16 rounding)
-            g = SPEC_GRIDS[spec.name]
-            state.acc = {f: writer.decode_grid(writer.grid_path(out, spec.name, run, f, done[-1]).read_bytes(),
-                                               g["nx"], g["ny"]).astype(np.float64)
-                         for f in ACCUM}
+            state.acc = {}
+            for f in ACCUM:
+                a = writer.read_grid(out, SPEC_GRIDS[spec.name], spec.name, run, f, done[-1])
+                if a is None:
+                    raise RuntimeError(f"{run} {f} f{done[-1]:03d} listed in the manifest but missing")
+                state.acc[f] = a.astype(np.float64)
 
     since_publish = 0
     with ThreadPoolExecutor(max_workers=PREFETCH) as ex:
         queue = deque((s, ex.submit(fetch_step, spec, init, s)) for s in todo[:PREFETCH])
         nxt = PREFETCH
         while queue:
+            if deadline is not None and time.monotonic() > deadline:
+                log.info("%s %s: time budget reached; stopping before f%03d", spec.name, run, queue[0][0])
+                break
             s, fut = queue.popleft()
             msgs = fut.result()
             if msgs is None:
@@ -195,7 +210,8 @@ def main(argv=None):
     p.add_argument("--backfill", type=int, default=0,
                    help="process the N newest cycles ending at --run, oldest first")
     p.add_argument("--max-fhr", type=int, default=MAX_FHR)
-    p.add_argument("--out", default="./out")
+    p.add_argument("--out", default="./out", help="local output folder (with --store local)")
+    p.add_argument("--store", default="local", choices=["local", "b2"])
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(message)s")
@@ -208,7 +224,7 @@ def main(argv=None):
         p.error(f"{a.model} runs used: {spec.cycles}z")
     n = max(1, a.backfill)
     inits = [newest - pd.Timedelta(hours=6 * k) for k in range(n)][::-1]
-    out = Path(a.out)
+    out = open_store(a.store, a.out)
     for init in inits:
         process_run(spec, init, out, min(a.max_fhr, MAX_FHR))
 

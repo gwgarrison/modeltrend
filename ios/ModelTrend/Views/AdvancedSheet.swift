@@ -6,6 +6,11 @@ struct AdvancedSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var urlText = DataSource.baseURL.absoluteString
 
+    private func use(_ url: URL) {
+        urlText = url.absoluteString
+        Task { await app.setBaseURL(url) }
+    }
+
     var body: some View {
         @Bindable var app = app
         NavigationStack {
@@ -40,15 +45,14 @@ struct AdvancedSheet: View {
                     Button("Use this URL") {
                         if let u = URL(string: urlText) { Task { await app.setBaseURL(u) } }
                     }
-                    Button("Reset to default") {
-                        DataSource.reset()
-                        urlText = DataSource.baseURL.absoluteString
-                        Task { await app.setBaseURL(DataSource.baseURL) }
+                    if let cloud = DataSource.cloudURL {
+                        Button("Use cloud data") { use(cloud) }
                     }
+                    Button("Use Mac dev server") { use(DataSource.devURL) }
                 } header: {
                     Text("Data source")
                 } footer: {
-                    Text("Dev: run `python3 -m http.server 8000 --bind 0.0.0.0 -d pipeline/out` on the Mac.")
+                    Text("Mac dev server: run `python3 -m http.server 8000 --bind 0.0.0.0 -d pipeline/out` on the Mac.")
                 }
             }
             .navigationTitle("Advanced")

@@ -13,10 +13,14 @@ dependencies = [
     "cartopy",
     "scipy",
     "pyproj",
+    "boto3>=1.44.19",
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "moto>=5.2.6",
+    "pytest",
+]
 
 [tool.uv]
 package = false

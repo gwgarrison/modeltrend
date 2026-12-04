@@ -37,8 +37,44 @@ public actor GridStore {
         }
     }
 
-    public enum StoreError: Error {
+    public enum StoreError: Error, LocalizedError {
         case http(Int, String)
+
+        public var errorDescription: String? {
+            switch self {
+            // B2's free tier answers 403 once the daily download cap is reached
+            case .http(403, _): return "Data limit reached for today — try again later."
+            case .http(404, let path): return "Not found on the server: \(path)"
+            case .http(let code, _): return "The data server answered \(code)."
+            }
+        }
+    }
+
+    /// Disk cache folder for this base URL: host plus the URL's path, so two buckets on the
+    /// same host (B2's /file/<bucket>/ URLs) never share a cache.
+    private var cacheRoot: URL? {
+        guard let cacheDir else { return nil }
+        let host = baseURL.host() ?? "local"
+        let path = baseURL.path().split(separator: "/").joined(separator: "_")
+        let hostDir = cacheDir.appendingPathComponent(host, isDirectory: true)
+        return path.isEmpty ? hostDir : hostDir.appendingPathComponent(path, isDirectory: true)
+    }
+
+    /// Deletes cached runs that are no longer in the manifest (grids are immutable, so
+    /// anything cached for a listed run stays valid). Returns the number of runs removed.
+    @discardableResult
+    public func pruneCache(keeping manifest: Manifest) -> Int {
+        guard let root = cacheRoot?.appendingPathComponent(GridPath.prefix, isDirectory: true) else { return 0 }
+        let fm = FileManager.default
+        var removed = 0
+        for modelDir in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
+            let keep = Set(manifest.runs(modelDir.lastPathComponent).map(\.run))
+            for runDir in (try? fm.contentsOfDirectory(at: modelDir, includingPropertiesForKeys: nil)) ?? []
+            where !keep.contains(runDir.lastPathComponent) {
+                if (try? fm.removeItem(at: runDir)) != nil { removed += 1 }
+            }
+        }
+        return removed
     }
 
     // MARK: manifest
@@ -55,8 +91,7 @@ public actor GridStore {
 
     /// One raw `.bin` file's bytes, from disk cache or network.
     public func fileData(_ path: String) async throws -> Data {
-        let host = baseURL.host() ?? "local"
-        let local = cacheDir?.appendingPathComponent(host, isDirectory: true).appendingPathComponent(path)
+        let local = cacheRoot?.appendingPathComponent(path)
         if let local, let d = try? Data(contentsOf: local) { return d }
         let (data, resp) = try await session.data(from: baseURL.appendingPathComponent(path))
         try Self.check(resp, path)

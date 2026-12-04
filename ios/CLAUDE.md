@@ -51,9 +51,13 @@ and `DEV_DATA_HOST` (the Mac's `<LocalHostName>.local`, used by a phone to reach
   `python -m http.server` on the Mac; prod = CDN.
 - Poll `manifest.json` (short cache); grid files are immutable → cache on disk by path.
   Caches from older spec layouts (`<host>/v2/`) are deleted at launch.
-- Simulator default `http://localhost:8000/`; device default `http://$(DEV_DATA_HOST):8000/`
-  (plain HTTP allowed only for local hosts via `NSAllowsLocalNetworking`; first launch shows
-  the Local Network prompt). Overridable under Advanced → Data source.
+- Default: the cloud bucket, `ProdDataBaseURL` in project.yml (empty → Mac dev server).
+  Mac dev server: simulator `http://localhost:8000/`, device `http://$(DEV_DATA_HOST):8000/`
+  (plain HTTP only for local hosts via `NSAllowsLocalNetworking`). Switch under Advanced →
+  Data source, or launch with `-dataSource dev` (screenshots on local data).
+- Manifest refresh: on becoming active and every 5 min (at most once a minute); selections
+  are kept by valid *date*; cached runs no longer in the manifest are pruned. Disk cache:
+  `Caches/ModelData/<host>/<url path>/v3/...`.
 
 ## UI model
 - Primary controls: **valid time** slider and **run** slider. Trend loop = playing the run slider.

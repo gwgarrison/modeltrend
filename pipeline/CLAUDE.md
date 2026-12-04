@@ -18,6 +18,9 @@ uv run pytest
 uv run python -m pipeline.run --model gfs --run latest --out ./out   # [--backfill 6] [--max-fhr 12]
 uv run python -m pipeline.verify ./out [--png hrrr:t2m:6] [--window gfs:2026120418 --point 39.1,-94.58]
 uv run python tools/v2_to_v3.py ./out [--delete-v2]   # one-off: convert old v2 output to v3
+uv run python -m pipeline.cron --out ./out --budget 10  # what the scheduled job runs (--store b2 in CI)
+uv run python -m pipeline.verify https://<public base URL>/ --quick   # published data, few downloads
+B2_ENDPOINT=… B2_KEY_ID=… B2_APP_KEY=… B2_BUCKET=… uv run python tools/sync_to_store.py ./out  # seed bucket
 uv run python prototype/gfs_trend.py --valid 2026120618 --runs 4
 ```
 
@@ -32,7 +35,9 @@ pipeline/
     deaccum.py     # model running totals -> clamped step-to-step periods
                    #   (run.Deriver sums them back into the spec's accum totals)
     writer.py      # Float16 + raw DEFLATE, manifest (atomic, written last)
-    run.py         # CLI entry point
+    store.py       # LocalStore (folder) / S3Store (B2): put/get/remove_run, no list/HEAD
+    run.py         # CLI entry point (one model, one or more runs)
+    cron.py        # scheduled job: all models, time budget, resume, stale-data exit code
     verify.py      # independent spec-level checker + debug PNGs
   tools/           # one-off generators for spec/fixtures/ (output is checked in)
   tests/

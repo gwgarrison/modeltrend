@@ -50,11 +50,14 @@ the server/app boundary. Any change to it must:
    local folder/`python -m http.server`. Full UI before any cloud exists.
 4. **Rendering** – CGImage overlay first (fallback), then Metal shader that colors
    raw grids on the GPU (forecast + difference modes, custom color scales).
-5. **Deploy** – scheduled pipeline job → Cloudflare R2 or S3 + CDN.
+5. **Deploy** – scheduled pipeline job (GitHub Actions, `.github/workflows/pipeline.yml`)
+   → Backblaze B2 (S3-compatible, free tier); CDN with a domain before public release.
 
 ## Working agreements for Claude Code
 - Use plan mode for anything touching the spec, the regridding, accumulated
   fields, or the Metal renderer.
 - Prefer small, verifiable steps; produce images/screenshots that can be checked by eye.
 - Never commit downloaded GRIB files except the tiny fixtures in `spec/fixtures/`.
-- Keep secrets (R2/S3 keys) in env vars, never in the repo.
+- Keep secrets (B2/S3 keys) in env vars / GitHub secrets, never in the repo.
+- B2 free tier caps downloads (2,500/day, shared by the pipeline and all phones): the pipeline
+  must not list or HEAD the bucket; its only reads are the manifest and resume totals.

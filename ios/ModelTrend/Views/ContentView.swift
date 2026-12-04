@@ -11,6 +11,14 @@ struct ContentView: View {
                 .ignoresSafeArea()
             VStack(spacing: 0) {
                 HeadlineCard(showAdvanced: $showAdvanced)
+                if let notice = app.notice {
+                    Text(notice)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.thinMaterial, in: Capsule())
+                        .padding(.top, 6)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 Spacer()
                 if let status = app.status {
                     Text(status)
@@ -26,6 +34,7 @@ struct ContentView: View {
                 ControlsPanel()
             }
         }
+        .animation(.easeInOut, value: app.notice)
         .sheet(isPresented: $showAdvanced) { AdvancedSheet() }
     }
 }

@@ -19,6 +19,8 @@ final class AppModel {
     // Data
     private(set) var manifest: Manifest?
     private(set) var status: String? = "Loading…"
+    private(set) var notice: String?           // brief banner, e.g. "New GFS 18z run"
+    private var lastManifestCheck: Date?
     private var store = GridStore(baseURL: DataSource.baseURL)
 
     // Selections
@@ -101,6 +103,12 @@ final class AppModel {
         Task.detached(priority: .userInitiated) { _ = GridOverlayRenderer.engine }  // compile the shader early
         await refreshManifest()
         applyLaunchArguments()
+        Task { [weak self] in  // while the app is open; iOS suspends this in the background
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                await self?.refreshIfStale()
+            }
+        }
         if UserDefaults.standard.bool(forKey: "skipLocation") { return }  // dev hook: no prompt in screenshots
         if let fix = await Location.currentFix() {
             pointName = nil
@@ -123,16 +131,46 @@ final class AppModel {
         }
     }
 
-    func refreshManifest() async {
-        status = "Loading…"
+    /// First load (or Retry / new data source): resets the valid time to the default.
+    func refreshManifest() async { await loadManifest(keepSelection: false) }
+
+    /// Foreground / periodic check: at most once a minute (the manifest's own cache time).
+    func refreshIfStale() async {
+        guard manifest != nil, Date.now.timeIntervalSince(lastManifestCheck ?? .distantPast) > 60 else { return }
+        await loadManifest(keepSelection: true)
+    }
+
+    private func loadManifest(keepSelection: Bool) async {
+        if !keepSelection { status = "Loading…" }
         do {
             let m = try await store.manifest()
+            lastManifestCheck = .now
+            let store = store
+            Task.detached(priority: .utility) { await store.pruneCache(keeping: m) }
+            if keepSelection, m == manifest { return }  // nothing new
+            let oldValid = valid, oldNewest = runs.first?.run
             manifest = m
             status = nil
-            if !availableModels.contains(model), let first = availableModels.first { model = first }
-            selectionChanged(resetTime: true)
+            if !availableModels.contains(model), let first = availableModels.first { model = first; return }
+            guard keepSelection, let oldValid else { selectionChanged(resetTime: true); return }
+            if !availableFields.contains(field), let f = availableFields.first { field = f; return }
+            if let newest = runs.first, newest.run != oldNewest {
+                showNotice("New \(ModelName.display(model)) \(newest.run.suffix(2))z run")
+            }
+            // Same valid *date* as before (slider indexes shift when runs change); else the nearest.
+            let k = Trend.nearestIndex(to: oldValid, in: validTimes) ?? 0
+            if k != validIndex { validIndex = k } else { reload() }
         } catch {
+            if keepSelection { return }  // keep showing what we have; the next check retries
             status = "Can't load data from \(store.baseURL.absoluteString)\n\(error.localizedDescription)"
+        }
+    }
+
+    private func showNotice(_ text: String) {
+        notice = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if self?.notice == text { self?.notice = nil }
         }
     }
 
@@ -152,9 +190,7 @@ final class AppModel {
         if resetTime {
             // Default valid time: about 3 days out, clamped to what exists.
             let target = (runs.first?.initTime ?? .now).addingTimeInterval(72 * 3600)
-            validIndex = validTimes.enumerated().min(by: {
-                abs($0.element.timeIntervalSince(target)) < abs($1.element.timeIntervalSince(target))
-            })?.offset ?? 0
+            validIndex = Trend.nearestIndex(to: target, in: validTimes) ?? 0
         }
         reload()
     }

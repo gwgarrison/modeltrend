@@ -4,6 +4,8 @@
     uv run python -m pipeline.verify ./out --png hrrr:t2m:6            # one field/step of the newest run
     uv run python -m pipeline.verify ./out --window gfs:2026120418     # apcp window totals, all runs
     uv run python -m pipeline.verify ./out --root v2 ...                # read an older layout (v2 periods)
+    uv run python -m pipeline.verify https://f005.backblazeb2.com/file/<bucket>/ [--window …]
+        # published data: manifest + each model's newest step only (downloads are capped)
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.request
 import zlib
 from pathlib import Path
 
@@ -26,17 +29,39 @@ RANGES = {  # loose physical sanity bounds, spec units
 ROOT = "v3"  # spec path prefix; --root v2 reads the previous layout for before/after comparisons
 
 
-def read_grid(base: Path, grid: dict, model: str, run: str, field: str, fhr: int) -> np.ndarray:
-    p = base / ROOT / model / run / field / f"f{fhr:03d}.bin"
+def _is_url(base) -> bool:
+    return isinstance(base, str) and base.startswith(("http://", "https://"))
+
+
+def read_bytes(base, rel: str) -> bytes:
+    """`base` is a local folder or a public base URL."""
+    if _is_url(base):
+        req = urllib.request.Request(base.rstrip("/") + "/" + rel, headers={"User-Agent": "modeltrend-verify"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise FileNotFoundError(rel) from e
+            raise
+    return (Path(base) / rel).read_bytes()
+
+
+def read_manifest(base) -> dict:
+    return json.loads(read_bytes(base, f"{ROOT}/manifest.json"))
+
+
+def read_grid(base, grid: dict, model: str, run: str, field: str, fhr: int) -> np.ndarray:
+    p = f"{ROOT}/{model}/{run}/{field}/f{fhr:03d}.bin"
     d = zlib.decompressobj(wbits=-15)
-    raw = d.decompress(p.read_bytes()) + d.flush()
+    raw = d.decompress(read_bytes(base, p)) + d.flush()
     if len(raw) != grid["nx"] * grid["ny"] * 2:
         raise ValueError(f"{p}: {len(raw)} bytes, expected {grid['nx'] * grid['ny'] * 2}")
     return np.frombuffer(raw, "<f2").reshape(grid["ny"], grid["nx"]).astype(np.float32)
 
 
 def check(base: Path) -> int:
-    m = json.loads((base / ROOT / "manifest.json").read_text())
+    m = read_manifest(base)
     errors = 0
 
     def err(msg):
@@ -100,10 +125,42 @@ def check(base: Path) -> int:
     return errors
 
 
+def check_remote(base: str, quick: bool = False) -> int:
+    """Published data, cheaply: manifest sanity + every field at each model's newest run's
+    last listed step (one download per model and field; `quick`: one field per model)."""
+    m = read_manifest(base)
+    errors = 0
+    if m["format_version"] != int(ROOT[1:]):
+        print("  ERROR format_version", m["format_version"]); errors += 1
+    print(f"manifest generated_at {m['generated_at']}")
+    for model, mm in m["models"].items():
+        runs = mm["runs"]
+        if not runs:
+            print(f"  ERROR {model}: no runs"); errors += 1
+            continue
+        r = runs[0]
+        s = r["steps"][-1]
+        parts = []
+        fields = [f for f, meta in m["fields"].items() if model in meta["models"]]
+        for f in (fields[:1] if quick else fields):
+            try:
+                a = read_grid(base, m["grids"][model], model, r["run"], f, s)
+            except Exception as e:  # noqa: BLE001 - report and keep checking
+                print(f"  ERROR {model} {r['run']} {f} f{s:03d}: {e}"); errors += 1
+                continue
+            lo, hi = RANGES[f]
+            if np.isnan(a).all() or np.nanmin(a) < lo or np.nanmax(a) > hi:
+                print(f"  ERROR {model} {r['run']} {f} f{s:03d}: bad values"); errors += 1
+            parts.append(f"{f} {np.nanmin(a):.1f}..{np.nanmax(a):.1f}")
+        print(f"{model} newest {r['run']} complete={r['complete']} f{s:03d} ({len(runs)} runs)\n    " + "  ".join(parts))
+    print("OK" if errors == 0 else f"{errors} ERRORS")
+    return errors
+
+
 def window_totals(base: Path, model: str, valid: pd.Timestamp, field: str = "apcp"):
     """Totals over [newest init, valid] for every run, as the app computes them (spec §5):
     acc[hi] - acc[lo] in float32, clamped >= 0. With --root v2, sums the v2 period files."""
-    m = json.loads((base / ROOT / "manifest.json").read_text())
+    m = read_manifest(base)
     grid = m["grids"][model]
     runs = m["models"][model]["runs"]
     ws = pd.Timestamp(pd.to_datetime(runs[0]["run"], format="%Y%m%d%H"))
@@ -151,7 +208,7 @@ def png(base: Path, spec: str, dest: Path):
     import matplotlib.pyplot as plt
 
     model, field, fhr = spec.split(":")
-    m = json.loads((base / ROOT / "manifest.json").read_text())
+    m = read_manifest(base)
     grid = m["grids"][model]
     run = m["models"][model]["runs"][0]["run"]
     a = read_grid(base, grid, model, run, field, int(fhr))
@@ -182,12 +239,13 @@ def main(argv=None):
     p.add_argument("--png", action="append", default=[], help="model:field:fhr (newest run)")
     p.add_argument("--window", help="model:YYYYMMDDHH — print apcp window totals per run")
     p.add_argument("--point", help="lat,lon — with --window, print the app's headline numbers there")
+    p.add_argument("--quick", action="store_true", help="URL mode: one field per model (fewest downloads)")
     p.add_argument("--root", default="v3", choices=["v2", "v3"], help="spec layout to read (default v3)")
     a = p.parse_args(argv)
     global ROOT
     ROOT = a.root
-    base = Path(a.out)
-    rc = check(base)
+    base = a.out if _is_url(a.out) else Path(a.out)
+    rc = check_remote(base, a.quick) if _is_url(base) else check(base)
     for s in a.png:
         png(base, s, base / "debug" / f"{s.replace(':', '_')}.png")
     if a.window:
@@ -198,7 +256,7 @@ def main(argv=None):
             print(f"  {run}: min {t.min():.2f}  max {t.max():.2f}  mean {t.mean():.3f} mm")
         if a.point:
             plat, plon = (float(x) for x in a.point.split(","))
-            g = json.loads((base / ROOT / "manifest.json").read_text())["grids"][model]
+            g = read_manifest(base)["grids"][model]
             vals = [point_value(t, g, plat, plon) for t in list(totals.values())[::-1]]  # oldest first
             seq = " → ".join("–" if v is None else (f"{v / 25.4:.2f}″" if v / 25.4 < 1 else f"{v / 25.4:.1f}″")
                              for v in vals)

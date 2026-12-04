@@ -75,7 +75,7 @@ def main():
     fields = {"t2m": {"units": "°C", "kind": "instant"}, "apcp": {"units": "mm", "kind": "accum"}}
     writer.publish_run(FIXTURES, "gfs", GRID, fields, entry,
                        now=datetime(2026, 12, 1, 6, 0, tzinfo=timezone.utc))
-    (root / ".lock").unlink(missing_ok=True)
+    (FIXTURES / ".lock").unlink(missing_ok=True)
     (FIXTURES / "expected.json").write_text(json.dumps(expected, indent=1) + "\n")
     print(f"wrote {FIXTURES}")
 

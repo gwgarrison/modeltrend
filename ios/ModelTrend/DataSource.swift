@@ -1,12 +1,20 @@
 import Foundation
 
-/// Where grids and the manifest come from. Dev: `python3 -m http.server 8000 -d pipeline/out`
-/// on the Mac. The simulator reaches it as localhost; a phone uses the Mac's Bonjour name,
-/// baked in at build time from `DEV_DATA_HOST` (Local.xcconfig). Overridable under Advanced.
+/// Where grids and the manifest come from.
+/// - Cloud (default): the public B2 bucket, `ProdDataBaseURL` in Info.plist (project.yml).
+/// - Mac dev server: `python3 -m http.server 8000 -d pipeline/out` on the Mac. The simulator
+///   reaches it as localhost; a phone uses the Mac's Bonjour name from `DEV_DATA_HOST`
+///   (Local.xcconfig). Chosen under Advanced, or with the launch argument `-dataSource dev`.
 enum DataSource {
     private static let key = "dataBaseURL"
 
-    static var defaultURL: URL {
+    static var cloudURL: URL? {
+        guard let s = Bundle.main.object(forInfoDictionaryKey: "ProdDataBaseURL") as? String,
+              !s.isEmpty, let u = URL(string: s) else { return nil }
+        return u
+    }
+
+    static var devURL: URL {
         #if targetEnvironment(simulator)
         return URL(string: "http://localhost:8000/")!
         #else
@@ -17,8 +25,14 @@ enum DataSource {
         #endif
     }
 
+    static var defaultURL: URL {
+        if UserDefaults.standard.string(forKey: "dataSource") == "dev" { return devURL }
+        return cloudURL ?? devURL
+    }
+
     static var baseURL: URL {
         get {
+            if UserDefaults.standard.string(forKey: "dataSource") == "dev" { return devURL }  // dev hook wins
             if let s = UserDefaults.standard.string(forKey: key), let u = URL(string: s) { return u }
             return defaultURL
         }

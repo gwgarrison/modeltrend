@@ -31,6 +31,8 @@
 	<string>Loads forecast data from your Mac during development.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Shows how the forecast for your location is changing from run to run.</string>
+	<key>ProdDataBaseURL</key>
+	<string></string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

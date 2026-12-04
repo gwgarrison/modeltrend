@@ -9,6 +9,14 @@ public enum Trend {
         return steps.map(newest.validTime)
     }
 
+    /// Index of `date` in `times`, or of the closest time (ties: the earlier one). Used to keep
+    /// the user's valid time when the list changes (a new run arrives).
+    public static func nearestIndex(to date: Date, in times: [Date]) -> Int? {
+        times.firstIndex(of: date) ?? times.indices.min {
+            abs(times[$0].timeIntervalSince(date)) < abs(times[$1].timeIntervalSince(date))
+        }
+    }
+
     /// Default window start: the newest run's init time.
     public static func defaultWindowStart(runs: [RunInfo]) -> Date? { runs.first?.initTime }
 

@@ -1,18 +1,18 @@
-"""Spec-format output: Float16 + raw DEFLATE grids, and the manifest (spec §1, §2, §6, §7)."""
+"""Spec-format output: Float16 + raw DEFLATE grids, and the manifest (spec §1, §2, §6, §7).
+
+All I/O goes through a `Store` (local folder or bucket); a plain Path means a local folder."""
 
 from __future__ import annotations
 
-import fcntl
 import json
-import os
-import shutil
 import zlib
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
+
+from .store import GRID_CACHE_CONTROL, MANIFEST_CACHE_CONTROL, Store, as_store
 
 FORMAT_VERSION = 3
 PREFIX = f"v{FORMAT_VERSION}"
@@ -42,20 +42,30 @@ def decode_grid(data: bytes, nx: int, ny: int) -> np.ndarray:
     return np.frombuffer(raw, dtype="<f2").reshape(ny, nx)
 
 
+def grid_key(model: str, run: str, field_id: str, fhr: int) -> str:
+    return f"{PREFIX}/{model}/{run}/{field_id}/f{fhr:03d}.bin"
+
+
 def grid_path(out: Path, model: str, run: str, field_id: str, fhr: int) -> Path:
-    return Path(out) / PREFIX / model / run / field_id / f"f{fhr:03d}.bin"
+    """Local-folder path of a grid (for LocalStore users and tools)."""
+    return Path(out) / grid_key(model, run, field_id, fhr)
 
 
-def write_grid(out: Path, model: str, run: str, field_id: str, fhr: int, values: np.ndarray) -> bool:
-    """Write one grid. Files are immutable: returns False (and writes nothing) if it exists."""
-    path = grid_path(out, model, run, field_id, fhr)
-    if path.exists():
+def write_grid(out: Store | Path, model: str, run: str, field_id: str, fhr: int, values: np.ndarray) -> bool:
+    """Write one grid. Files are immutable: where the store can tell cheaply that it exists,
+    nothing is written and False is returned. Buckets skip that check (it would cost a
+    download request); the rewrite is byte-identical because encoding is deterministic."""
+    store = as_store(out)
+    key = grid_key(model, run, field_id, fhr)
+    if store.exists(key):
         return False
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".bin.tmp")
-    tmp.write_bytes(encode_grid(values))
-    os.replace(tmp, path)
+    store.put(key, encode_grid(values), "application/octet-stream", GRID_CACHE_CONTROL)
     return True
+
+
+def read_grid(out: Store | Path, grid: dict, model: str, run: str, field_id: str, fhr: int) -> np.ndarray | None:
+    data = as_store(out).get(grid_key(model, run, field_id, fhr))
+    return None if data is None else decode_grid(data, grid["nx"], grid["ny"])
 
 
 # ---------- manifest ----------
@@ -70,49 +80,53 @@ class RunEntry:
         return {"run": self.run, "complete": self.complete, "steps": self.steps}
 
 
+MANIFEST_KEY = f"{PREFIX}/manifest.json"
+
+
 def manifest_path(out: Path) -> Path:
-    return Path(out) / PREFIX / "manifest.json"
+    return Path(out) / MANIFEST_KEY
 
 
-def load_manifest(out: Path) -> dict:
-    p = manifest_path(out)
-    if p.exists():
-        m = json.loads(p.read_text())
+def load_manifest(out: Store | Path) -> dict:
+    data = as_store(out).get(MANIFEST_KEY)
+    if data is not None:
+        m = json.loads(data)
         if m.get("format_version") != FORMAT_VERSION:
-            raise ValueError(f"{p} has format_version {m.get('format_version')}, expected {FORMAT_VERSION}")
+            raise ValueError(f"{MANIFEST_KEY} has format_version {m.get('format_version')}, expected {FORMAT_VERSION}")
         return m
     return {"format_version": FORMAT_VERSION, "generated_at": None, "grids": {}, "fields": {}, "models": {}}
 
 
-def write_manifest_atomic(out: Path, manifest: dict) -> None:
-    p = manifest_path(out)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(".manifest.json.tmp")
-    tmp.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+def write_manifest_atomic(out: Store | Path, manifest: dict) -> None:
+    """One PUT (bucket) or tmp + rename (local): readers never see a partial manifest."""
+    data = (json.dumps(manifest, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+    as_store(out).put(MANIFEST_KEY, data, "application/json", MANIFEST_CACHE_CONTROL)
 
 
-@contextmanager
-def manifest_lock(out: Path):
-    lock = Path(out) / PREFIX / ".lock"
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "w") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fh, fcntl.LOCK_UN)
+def run_keys(manifest: dict, model: str, entry: dict) -> list[str]:
+    """Every grid key a manifest run entry implies (spec §1 presence rule)."""
+    keys = []
+    for fid, meta in manifest["fields"].items():
+        if model not in meta["models"]:
+            continue
+        for k, s in enumerate(entry["steps"]):
+            if meta["kind"] == "accum" and k == 0:
+                continue
+            keys.append(grid_key(model, entry["run"], fid, s))
+    return keys
 
 
-def publish_run(out: Path, model: str, grid: dict, fields: dict[str, dict], entry: RunEntry,
+def publish_run(out: Store | Path, model: str, grid: dict, fields: dict[str, dict], entry: RunEntry,
                 now: datetime | None = None) -> list[str]:
-    """Merge one run into the manifest, publish atomically, then delete evicted runs.
+    """Merge one run into the manifest, publish it, then delete evicted runs (spec §7).
 
-    `fields`: {field_id: {"units", "kind"}} this model provides; the model is added to
-    each field's `models` list. Returns the run ids that were evicted.
+    The caller has already written every grid the entry lists, so the manifest never points
+    at a missing file. `fields`: {field_id: {"units", "kind"}} this model provides; the model
+    is added to each field's `models` list. Returns the run ids that were evicted.
     """
-    with manifest_lock(out):
-        m = load_manifest(out)
+    store = as_store(out)
+    with store.lock():
+        m = load_manifest(store)
         m["grids"][model] = grid
         for fid, meta in fields.items():
             f = m["fields"].setdefault(fid, {"units": meta["units"], "kind": meta["kind"], "models": []})
@@ -127,14 +141,14 @@ def publish_run(out: Path, model: str, grid: dict, fields: dict[str, dict], entr
         kept, evicted = runs[:MAX_RUNS], runs[MAX_RUNS:]
         m["models"][model]["runs"] = kept
         m["generated_at"] = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        write_manifest_atomic(out, m)
+        write_manifest_atomic(store, m)
         # §7: retention only after the new manifest is published
         for r in evicted:
-            shutil.rmtree(Path(out) / PREFIX / model / r["run"], ignore_errors=True)
+            store.remove_run(f"{PREFIX}/{model}/{r['run']}", run_keys(m, model, r))
         return [r["run"] for r in evicted]
 
 
-def manifest_run(out: Path, model: str, run: str) -> dict | None:
+def manifest_run(out: Store | Path, model: str, run: str) -> dict | None:
     m = load_manifest(out)
     for r in m["models"].get(model, {}).get("runs", []):
         if r["run"] == run:

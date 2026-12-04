@@ -29,6 +29,8 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         DevDataBaseURL: http://$(DEV_DATA_HOST):8000/
+        # Public base URL of the B2 bucket (not secret). Empty = use the Mac dev server.
+        ProdDataBaseURL: ""
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.manicmutt.modeltrend
