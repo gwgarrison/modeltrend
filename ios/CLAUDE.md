@@ -11,9 +11,15 @@ Reads files exactly per `../spec/data-format.md`. That spec wins over anything h
   - window totals for accum fields: `acc[valid] − acc[window_start]`, clamped ≥ 0
     (spec v3 §5; at most 2 files per run) and run-to-run differences
   - point lookup (lat/lon → grid value) for the location headline
-- Rendering: phase 4a CGImage overlay (`MKOverlay` + renderer) as fallback;
-  phase 4b Metal: upload grid as `r16Float` texture, color via 1D color-ramp
-  texture in a fragment shader; same shader handles forecast and difference modes.
+- Rendering (phase 4): `GridOverlayRenderer` (an `MKOverlayRenderer`) draws each MapKit
+  tile on demand at screen resolution via `LayerRenderer`:
+  - `MetalTileRenderer`: grids as `r32Float` textures (cached by grid id), one compute
+    kernel per tile: pixel → lat/lon (exact Mercator) → nearest/bilinear sample → affine
+    units (Change: `a·(v₁−v₂)`) → `ColorScale` stops. Shader source is an embedded string
+    compiled at runtime with `mathMode = .safe` (keeps NaN checks).
+  - `CPUTileRenderer`: the same math in Swift; fallback without Metal and the oracle for
+    the GPU parity tests. Change the two together.
+  - The overlay sits `.aboveRoads` (below map labels).
 
 ## Commands
 ```
@@ -25,7 +31,12 @@ python3 -m http.server 8000 --bind 0.0.0.0 -d pipeline/out
 # screenshot helpers (launch args are a dev hook in AppModel.applyLaunchArguments):
 xcrun simctl launch --terminate-running-process <udid> com.manicmutt.modeltrend -initialModel hrrr -initialField t2m -initialMode Change
 xcrun simctl io <udid> screenshot shot.png
+# device: app arguments go after `--`; --console shows the DEBUG per-tile render timings
+xcrun devicectl device process launch --device <udid> --terminate-existing --console com.manicmutt.modeltrend -- -autoplay YES
 ```
+Dev launch arguments: `-initialModel`, `-initialField`, `-initialMode Change`, `-initialValidHours N`,
+`-initialRegion lat,lon,span`, `-showGridCells YES`, `-skipLocation YES`, `-autoplay YES`,
+`-renderer cpu` (force the CPU fallback).
 (Simulator names are ambiguous across runtimes; use `xcrun simctl list devices` and pass `id=`.)
 
 ## Project file

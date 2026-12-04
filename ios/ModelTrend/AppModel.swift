@@ -1,4 +1,3 @@
-import CoreGraphics
 import CoreLocation
 import Foundation
 import ModelData
@@ -27,21 +26,20 @@ final class AppModel {
     var field = FieldID.apcp { didSet { if oldValue != field { selectionChanged(resetTime: true) } } }
     var validIndex = 0 { didSet { if oldValue != validIndex { reload() } } }
     var runIndex = 0 { didSet { if oldValue != runIndex { showFrame() } } }  // 0 = newest
-    var mode = MapMode.forecast { didSet { if oldValue != mode { reload() } } }
-    var compareTo = CompareTo.previous { didSet { if oldValue != compareTo { reload() } } }
+    var mode = MapMode.forecast { didSet { if oldValue != mode { frameSettingsChanged() } } }
+    var compareTo = CompareTo.previous { didSet { if oldValue != compareTo { frameSettingsChanged() } } }
+    var showGridCells = false { didSet { if oldValue != showGridCells { showFrame() } } }
     var showZTimes = false
     var point = Location.fallback { didSet { updateHeadline() } }
     private(set) var pointName: String? = Location.fallbackName
 
     // Output
-    private(set) var image: CGImage?
-    private(set) var gridDef: GridDef?
+    private(set) var layer: MapLayer?      // what the map draws (GPU colors the raw grids)
     private(set) var headline = ""
     private(set) var isLoading = false
     private(set) var isPlaying = false
 
-    private var grids: [Grid?] = []            // per comparable run, newest first
-    private var frames: [Int: CGImage] = [:]   // runIndex -> image (current mode)
+    private var grids: [LayerGrid?] = []       // per comparable run, newest first
     private var loadTask: Task<Void, Never>?
     private var playTask: Task<Void, Never>?
 
@@ -100,8 +98,10 @@ final class AppModel {
 
     func start() async {
         Task.detached(priority: .utility) { GridStore.removeObsoleteCaches() }
+        Task.detached(priority: .userInitiated) { _ = GridOverlayRenderer.engine }  // compile the shader early
         await refreshManifest()
         applyLaunchArguments()
+        if UserDefaults.standard.bool(forKey: "skipLocation") { return }  // dev hook: no prompt in screenshots
         if let fix = await Location.currentFix() {
             pointName = nil
             point = fix
@@ -109,12 +109,14 @@ final class AppModel {
     }
 
     /// Dev hook for screenshots: `simctl launch … -initialModel hrrr -initialField t2m -initialMode Change`
+    /// `-initialValidHours 24 -showGridCells YES -skipLocation YES -autoplay YES` (and `-initialRegion lat,lon,span` in MapView)
     /// (launch arguments land in UserDefaults' argument domain; nothing is persisted).
     private func applyLaunchArguments() {
         let d = UserDefaults.standard
         if let m = d.string(forKey: "initialModel"), availableModels.contains(m) { model = m }
         if let f = d.string(forKey: "initialField"), availableFields.contains(f) { field = f }
         if let s = d.string(forKey: "initialMode"), let m = MapMode(rawValue: s) { mode = m }
+        if d.bool(forKey: "showGridCells") { showGridCells = true }
         if d.object(forKey: "initialValidHours") != nil, let first = runs.first {
             let target = first.initTime.addingTimeInterval(Double(d.integer(forKey: "initialValidHours")) * 3600)
             if let k = validTimes.firstIndex(of: target) { validIndex = k }
@@ -171,48 +173,31 @@ final class AppModel {
         loadTask?.cancel()
         guard let manifest, let valid, let ws = windowStart, let def = manifest.grids[model] else { return }
         let runs = comparable, model = model, field = field, kind = kind, store = store
-        let mode = mode, scale = scale, convert = display.convert
-        let pairs: [(Int, Int?)] = runs.indices.map { ($0, compareIndex(for: $0)) }
         isLoading = true
         loadTask = Task {
             do {
-                var grids = [Grid?](repeating: nil, count: runs.count)
-                try await withThrowingTaskGroup(of: (Int, Grid?).self) { group in
+                var grids = [LayerGrid?](repeating: nil, count: runs.count)
+                try await withThrowingTaskGroup(of: (Int, LayerGrid?).self) { group in
                     for (k, r) in runs.enumerated() {
                         group.addTask {
-                            (k, try await store.mapGrid(model: model, run: r, field: field, kind: kind,
-                                                        valid: valid, windowStart: ws, def: def))
+                            let g = try await store.mapGrid(model: model, run: r, field: field, kind: kind,
+                                                            valid: valid, windowStart: ws, def: def)
+                            // id is stable for the same content, so the GPU texture cache can reuse it
+                            let id = "\(store.baseURL.absoluteString)|\(model)/\(r.run)/\(field)/"
+                                + "\(Int(ws.timeIntervalSince1970))-\(Int(valid.timeIntervalSince1970))"
+                            return (k, g.map { LayerGrid(id: id, grid: $0) })
                         }
                     }
                     for try await (k, g) in group { grids[k] = g }
                 }
                 try Task.checkCancellation()
-                let loaded = grids  // immutable snapshot for the detached task
-                // Rasterize every frame off the main actor, so the loop just swaps images.
-                let images: [Int: Rasterizer.Image] = await Task.detached(priority: .userInitiated) {
-                    var out: [Int: Rasterizer.Image] = [:]
-                    for (k, other) in pairs {
-                        guard let g = loaded[k] else { continue }
-                        let shown: Grid
-                        if mode == .forecast {
-                            shown = g.map(convert)
-                        } else {
-                            guard let o = other, let og = loaded[o] else { continue }
-                            shown = g.map(convert) - og.map(convert)
-                        }
-                        out[k] = Rasterizer.render(shown, scale: scale)
-                    }
-                    return out
-                }.value
-                try Task.checkCancellation()
-                self.grids = loaded
-                self.gridDef = def
-                self.frames = images.compactMapValues { Rasterizer.cgImage($0) }
+                self.grids = grids
                 self.isLoading = false
                 if self.status?.hasPrefix("Couldn't load") == true { self.status = nil }
                 if self.runIndex >= self.frameCount { self.runIndex = 0 }
                 self.showFrame()
                 self.updateHeadline()
+                if UserDefaults.standard.bool(forKey: "autoplay"), !self.isPlaying { self.togglePlay() }  // dev hook
             } catch {
                 // A newer selection cancelled this load (URLSession reports that as URLError.cancelled).
                 if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { return }
@@ -222,13 +207,28 @@ final class AppModel {
         }
     }
 
+    /// Mode / compare-to changed: no refetch, just a different pair of grids for the GPU.
+    private func frameSettingsChanged() {
+        stop()
+        if runIndex >= frameCount { runIndex = 0 }
+        showFrame()
+    }
+
     private func showFrame() {
-        image = frames[runIndex]
+        guard grids.indices.contains(runIndex), let a = grids[runIndex] else { layer = nil; return }
+        var b: LayerGrid?
+        if mode == .change {
+            guard let o = compareIndex(for: runIndex), let og = grids[o] else { layer = nil; return }
+            b = og
+        }
+        let params = RenderParams(mode: mode == .forecast ? .forecast : .change,
+                                  affine: display.affine, smooth: !showGridCells)
+        layer = MapLayer(a: a, b: b, params: params, scale: scale)
     }
 
     private func updateHeadline() {
         guard let valid, !grids.isEmpty else { headline = ""; return }
-        let values = grids.reversed().map { $0?.value(lat: point.latitude, lon: point.longitude) }  // oldest first
+        let values = grids.reversed().map { $0?.grid.value(lat: point.latitude, lon: point.longitude) }  // oldest first
         headline = Headline.sentence(field: field, kind: kind, model: model, valid: valid, values: values)
     }
 

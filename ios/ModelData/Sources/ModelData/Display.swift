@@ -5,36 +5,40 @@ public struct FieldDisplay: Sendable {
     public let id: String
     public let name: String          // "Precip", "Snow (10:1)", ...
     public let unitLabel: String     // "″", "°", " mph", ...
-    public let convert: @Sendable (Float) -> Float
+    /// Spec units -> display units. Always affine, so the GPU can apply it (and in Change
+    /// mode the offset cancels: a·v₁+b − (a·v₂+b) = a·(v₁−v₂)).
+    public let affine: Affine
     public let forecastScale: ColorScale
     public let changeLimit: Float    // ± display units for the Change map
     /// True when a positive change should be blue (wetter/snowier); false when red (warmer, windier...).
     public let positiveIsBlue: Bool
+
+    public func convert(_ v: Float) -> Float { affine.apply(v) }
 
     public var changeScale: ColorScale { .diverging(limit: changeLimit, positiveIsBlue: positiveIsBlue) }
 
     public static func of(_ field: String) -> FieldDisplay {
         switch field {
         case FieldID.apcp:
-            return FieldDisplay(id: field, name: "Precip", unitLabel: "″", convert: { $0 / 25.4 },
+            return FieldDisplay(id: field, name: "Precip", unitLabel: "″", affine: .init(scale: 1 / 25.4),
                                 forecastScale: .precip, changeLimit: 1.0, positiveIsBlue: true)
         case FieldID.snow10:
-            return FieldDisplay(id: field, name: "Snow (10:1)", unitLabel: "″", convert: { $0 / 2.54 },
+            return FieldDisplay(id: field, name: "Snow (10:1)", unitLabel: "″", affine: .init(scale: 1 / 2.54),
                                 forecastScale: .snow, changeLimit: 6.0, positiveIsBlue: true)
         case FieldID.t2m:
-            return FieldDisplay(id: field, name: "Temperature", unitLabel: "°", convert: { $0 * 9 / 5 + 32 },
+            return FieldDisplay(id: field, name: "Temperature", unitLabel: "°", affine: .init(scale: 1.8, offset: 32),
                                 forecastScale: .temperature, changeLimit: 10, positiveIsBlue: false)
         case FieldID.refc:
-            return FieldDisplay(id: field, name: "Radar", unitLabel: " dBZ", convert: { $0 },
+            return FieldDisplay(id: field, name: "Radar", unitLabel: " dBZ", affine: .identity,
                                 forecastScale: .reflectivity, changeLimit: 30, positiveIsBlue: false)
         case FieldID.gust:
-            return FieldDisplay(id: field, name: "Wind gust", unitLabel: " mph", convert: { $0 * 2.236_936 },
+            return FieldDisplay(id: field, name: "Wind gust", unitLabel: " mph", affine: .init(scale: 2.236_936),
                                 forecastScale: .gust, changeLimit: 20, positiveIsBlue: false)
         case FieldID.z500:
-            return FieldDisplay(id: field, name: "500 mb height", unitLabel: " dam", convert: { $0 },
+            return FieldDisplay(id: field, name: "500 mb height", unitLabel: " dam", affine: .identity,
                                 forecastScale: .heights, changeLimit: 12, positiveIsBlue: false)
         default:
-            return FieldDisplay(id: field, name: field, unitLabel: "", convert: { $0 },
+            return FieldDisplay(id: field, name: field, unitLabel: "", affine: .identity,
                                 forecastScale: .heights, changeLimit: 10, positiveIsBlue: false)
         }
     }
@@ -50,6 +54,15 @@ public struct FieldDisplay: Sendable {
             return String(format: "%.0f", v) + unitLabel
         }
     }
+}
+
+/// display = scale · v + offset
+public struct Affine: Sendable, Equatable {
+    public let scale: Float
+    public let offset: Float
+    public init(scale: Float, offset: Float = 0) { self.scale = scale; self.offset = offset }
+    public static let identity = Affine(scale: 1)
+    public func apply(_ v: Float) -> Float { v * scale + offset }
 }
 
 public enum ModelName {
@@ -91,6 +104,14 @@ public struct ColorScale: Sendable {
         func mix(_ x: UInt8, _ y: UInt8) -> UInt8 { UInt8((Float(x) + (Float(y) - Float(x)) * t).rounded()) }
         return premultiply((mix(a.rgba.0, b.rgba.0), mix(a.rgba.1, b.rgba.1),
                             mix(a.rgba.2, b.rgba.2), mix(a.rgba.3, b.rgba.3)))
+    }
+
+    /// Stop values and straight (non-premultiplied) RGBA packed r | g<<8 | b<<16 | a<<24,
+    /// for the GPU renderer (same data `color` uses).
+    public var packedStops: (values: [Float], colors: [UInt32]) {
+        (stops.map(\.value), stops.map {
+            UInt32($0.rgba.0) | UInt32($0.rgba.1) << 8 | UInt32($0.rgba.2) << 16 | UInt32($0.rgba.3) << 24
+        })
     }
 
     private func premultiply(_ c: (UInt8, UInt8, UInt8, UInt8)) -> (UInt8, UInt8, UInt8, UInt8) {

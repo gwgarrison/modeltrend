@@ -92,39 +92,11 @@ private let gfsSteps = Array(0...120) + Array(stride(from: 123, through: 168, by
     }
 }
 
-@Suite struct RasterizerTests {
+@Suite struct ScaleTests {
     @Test func mercatorRoundTrip() {
         for lat in stride(from: -80.0, through: 80, by: 10) {
             #expect(abs(Rasterizer.latitude(mercatorY: Rasterizer.mercatorY(lat)) - lat) < 1e-9)
         }
-    }
-
-    @Test func rowsLandOnTheRightLatitudes() {
-        let def = GridDef(lonMin: -126, latMax: 51, dlon: 0.25, dlat: 0.25, nx: 241, ny: 117)
-        let h = Rasterizer.outputHeight(def)
-        #expect(Rasterizer.sourceRow(outputRow: 0, height: h, def: def) == 0)
-        #expect(Rasterizer.sourceRow(outputRow: h - 1, height: h, def: def) == def.ny - 1)
-        // Mercator stretches the north: the northern half of the image covers fewer degrees
-        // than the southern half, so the middle output row maps north of the middle grid row.
-        #expect(Rasterizer.sourceRow(outputRow: h / 2, height: h, def: def) < def.ny / 2)
-        // Each output row samples the grid row nearest to its own latitude.
-        let yN = Rasterizer.mercatorY(def.edgeNorth), yS = Rasterizer.mercatorY(def.edgeSouth)
-        for r in stride(from: 0, to: h, by: 7) {
-            let lat = Rasterizer.latitude(mercatorY: yN - (Double(r) + 0.5) * (yN - yS) / Double(h))
-            let j = Rasterizer.sourceRow(outputRow: r, height: h, def: def)
-            #expect(abs(def.lat(j) - lat) <= def.dlat / 2 + 1e-9)
-        }
-    }
-
-    @Test func nanIsTransparentAndColorsApply() {
-        let def = GridDef(lonMin: 0, latMax: 1, dlon: 1, dlat: 1, nx: 2, ny: 2)
-        let img = Rasterizer.render(Grid(def: def, values: [.nan, 0.005, 0.3, 50]), scale: .precip)
-        #expect(img.width == 2 && img.rgba.count == img.width * img.height * 4)
-        #expect(img.rgba[3] == 0)        // NaN
-        #expect(img.rgba[7] == 0)        // below 0.01″: transparent
-        let last = img.rgba.count - 4
-        #expect(img.rgba[last + 3] == 255)  // 50″ clamps to the top color
-        #expect(Rasterizer.cgImage(img) != nil)
     }
 
     @Test func divergingScaleSignConvention() {

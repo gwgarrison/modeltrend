@@ -4,8 +4,7 @@ import SwiftUI
 
 /// MKMapView wrapper: SwiftUI's `Map` can't host a custom overlay renderer.
 struct MapView: UIViewRepresentable {
-    var image: CGImage?
-    var def: GridDef?
+    var layer: MapLayer?
     var point: CLLocationCoordinate2D
     var onLongPress: (CLLocationCoordinate2D) -> Void
 
@@ -14,11 +13,18 @@ struct MapView: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
-        map.showsUserLocation = true
+        map.showsUserLocation = !UserDefaults.standard.bool(forKey: "skipLocation")  // dev hook
         map.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = MKStandardMapConfiguration(emphasisStyle: .muted)
-        map.setRegion(MKCoordinateRegion(center: .init(latitude: 38.5, longitude: -96),
-                                         span: .init(latitudeDelta: 30, longitudeDelta: 60)), animated: false)
+        var region = MKCoordinateRegion(center: .init(latitude: 38.5, longitude: -96),
+                                        span: .init(latitudeDelta: 30, longitudeDelta: 60))
+        // Dev hook for screenshots: `-initialRegion lat,lon,spanDegrees`
+        if let r = UserDefaults.standard.string(forKey: "initialRegion")?.split(separator: ",").compactMap({ Double($0) }),
+           r.count == 3 {
+            region = MKCoordinateRegion(center: .init(latitude: r[0], longitude: r[1]),
+                                        span: .init(latitudeDelta: r[2], longitudeDelta: r[2]))
+        }
+        map.setRegion(region, animated: false)
         let press = UILongPressGestureRecognizer(target: context.coordinator,
                                                  action: #selector(Coordinator.longPress(_:)))
         map.addGestureRecognizer(press)
@@ -30,15 +36,15 @@ struct MapView: UIViewRepresentable {
         let c = context.coordinator
         c.onLongPress = onLongPress
         c.pin.coordinate = point
-        if let def, c.overlay?.def != def {
+        if let def = layer?.def, c.overlay?.def != def {
             if let old = c.overlay { map.removeOverlay(old) }
             let o = GridOverlay(def: def)
             c.overlay = o
             c.renderer = nil
             map.addOverlay(o, level: .aboveRoads)
         }
-        c.image = image
-        c.renderer?.image = image
+        c.layer = layer
+        c.renderer?.layer = layer
     }
 
     @MainActor
@@ -46,7 +52,7 @@ struct MapView: UIViewRepresentable {
         var onLongPress: (CLLocationCoordinate2D) -> Void
         var overlay: GridOverlay?
         var renderer: GridOverlayRenderer?
-        var image: CGImage?
+        var layer: MapLayer?
         let pin = MKPointAnnotation()
 
         init(onLongPress: @escaping (CLLocationCoordinate2D) -> Void) {
@@ -56,7 +62,7 @@ struct MapView: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
             let r = GridOverlayRenderer(overlay: overlay)
             r.alpha = 0.8
-            r.image = image
+            r.layer = layer
             renderer = r
             return r
         }

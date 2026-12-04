@@ -24,8 +24,13 @@ struct AdvancedSheet: View {
                         ForEach(CompareTo.allCases) { Text($0.rawValue).tag($0) }
                     }
                 }
-                Section("Labels") {
+                Section {
+                    Toggle("Show grid cells", isOn: $app.showGridCells)
                     Toggle("Run names in Z time", isOn: $app.showZTimes)
+                } header: {
+                    Text("Display")
+                } footer: {
+                    Text("Grid cells shows each model grid point as a flat square instead of blending between them.")
                 }
                 Section {
                     TextField("Base URL", text: $urlText)

@@ -7,7 +7,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            MapView(image: app.image, def: app.gridDef, point: app.point) { app.setPoint($0) }
+            MapView(layer: app.layer, point: app.point) { app.setPoint($0) }
                 .ignoresSafeArea()
             VStack(spacing: 0) {
                 HeadlineCard(showAdvanced: $showAdvanced)

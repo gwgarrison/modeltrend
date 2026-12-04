@@ -24,17 +24,8 @@ public struct Grid: Sendable {
         let fx = (lon - def.lonMin) / def.dlon
         let fy = (def.latMax - lat) / def.dlat
         guard fx >= 0, fy >= 0, fx <= Double(def.nx - 1), fy <= Double(def.ny - 1) else { return nil }
-        let i0 = min(Int(fx), def.nx - 2), j0 = min(Int(fy), def.ny - 2)
-        let wx = fx - Double(i0), wy = fy - Double(j0)
-        let corners: [(Int, Int, Double)] = [(j0, i0, (1 - wx) * (1 - wy)), (j0, i0 + 1, wx * (1 - wy)),
-                                             (j0 + 1, i0, (1 - wx) * wy), (j0 + 1, i0 + 1, wx * wy)]
-        var acc = 0.0
-        for (j, i, w) in corners where w > 0 {
-            let v = self[j, i]
-            if v.isNaN { return nil }
-            acc += w * Double(v)
-        }
-        return Float(acc)
+        let v = GridSampling.interpolate(self, fx: fx, fy: fy)
+        return v.isNaN ? nil : v
     }
 
     /// Negative values -> 0; NaN stays NaN. Window totals are clamped this way (spec §2, §5).
