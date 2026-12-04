@@ -129,6 +129,14 @@ class S3Store:
     def lock(self):
         return nullcontext()
 
+    def list_keys(self, prefix: str) -> set[str]:
+        """For one-off tools only (seeding): one class C request per 1,000 keys. The pipeline
+        itself never lists."""
+        keys: set[str] = set()
+        for page in self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix):
+            keys.update(o["Key"] for o in page.get("Contents", []))
+        return keys
+
     def __repr__(self) -> str:
         return f"S3Store({self.bucket})"
 
