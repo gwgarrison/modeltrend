@@ -20,6 +20,10 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>DataReadKey</key>
+	<string>$(DATA_READ_KEY)</string>
+	<key>DataReadKeyID</key>
+	<string>$(DATA_READ_KEY_ID)</string>
 	<key>DevDataBaseURL</key>
 	<string>http://$(DEV_DATA_HOST):8000/</string>
 	<key>NSAppTransportSecurity</key>
@@ -32,7 +36,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Shows how the forecast for your location is changing from run to run.</string>
 	<key>ProdDataBaseURL</key>
-	<string></string>
+	<string>https://s3.us-west-004.backblazeb2.com/modeltrend-data/</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

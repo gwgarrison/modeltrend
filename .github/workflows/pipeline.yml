@@ -1,8 +1,8 @@
 # Scheduled pipeline: fetch new model runs, write spec v3 grids + manifest to Backblaze B2.
 # Repo settings needed:
 #   secrets:   B2_KEY_ID, B2_APP_KEY        (application key restricted to the bucket)
-#   variables: B2_ENDPOINT (e.g. https://s3.us-west-004.backblazeb2.com), B2_BUCKET,
-#              PUBLIC_BASE_URL (e.g. https://f004.backblazeb2.com/file/<bucket>/)
+#   variables: B2_ENDPOINT (https://s3.us-west-004.backblazeb2.com), B2_BUCKET (modeltrend-data)
+# The bucket is private (public B2 buckets need a card); the app reads it with a read-only key.
 name: pipeline
 
 on:
@@ -46,4 +46,4 @@ jobs:
         run: uv run python -m pipeline.cron --store b2 --budget "${{ inputs.budget || '40' }}"
       - name: Verify published data (only when something changed; few downloads)
         if: steps.cron.outputs.published == 'true'
-        run: uv run python -m pipeline.verify "${{ vars.PUBLIC_BASE_URL }}" --quick
+        run: uv run python -m pipeline.verify b2 --quick

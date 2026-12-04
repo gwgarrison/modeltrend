@@ -29,8 +29,11 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         DevDataBaseURL: http://$(DEV_DATA_HOST):8000/
-        # Public base URL of the B2 bucket (not secret). Empty = use the Mac dev server.
-        ProdDataBaseURL: ""
+        # Private B2 bucket, path-style S3 URL (not secret). Read with a read-only key from
+        # Local.xcconfig (DATA_READ_KEY_ID / DATA_READ_KEY); without a key the Mac dev server is used.
+        ProdDataBaseURL: https://s3.us-west-004.backblazeb2.com/modeltrend-data/
+        DataReadKeyID: $(DATA_READ_KEY_ID)
+        DataReadKey: $(DATA_READ_KEY)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.manicmutt.modeltrend

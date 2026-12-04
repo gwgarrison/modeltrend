@@ -21,7 +21,7 @@ final class AppModel {
     private(set) var status: String? = "Loading…"
     private(set) var notice: String?           // brief banner, e.g. "New GFS 18z run"
     private var lastManifestCheck: Date?
-    private var store = GridStore(baseURL: DataSource.baseURL)
+    private var store = GridStore(baseURL: DataSource.baseURL, signer: DataSource.signer(for: DataSource.baseURL))
 
     // Selections
     var model = "gfs" { didSet { if oldValue != model { selectionChanged(resetTime: true) } } }
@@ -176,7 +176,7 @@ final class AppModel {
 
     func setBaseURL(_ url: URL) async {
         DataSource.baseURL = url
-        store = GridStore(baseURL: url)
+        store = GridStore(baseURL: url, signer: DataSource.signer(for: url))
         await refreshManifest()
     }
 

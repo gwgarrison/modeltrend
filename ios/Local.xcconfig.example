@@ -3,3 +3,8 @@
 DEVELOPMENT_TEAM = XXXXXXXXXX
 // Your Mac's Bonjour name (`scutil --get LocalHostName`), used by the phone to reach `python -m http.server`.
 DEV_DATA_HOST = your-mac.local
+
+// Read-only Backblaze application key for the data bucket (Read Only, bucket modeltrend-data,
+// file name prefix v3/). Built into the app; never commit the real values.
+DATA_READ_KEY_ID =
+DATA_READ_KEY =

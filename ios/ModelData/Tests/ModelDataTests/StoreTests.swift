@@ -25,7 +25,10 @@ import Testing
     }
 
     @Test func capErrorReadsAsALimitNotACode() {
-        #expect(GridStore.StoreError.http(403, "v3/manifest.json").localizedDescription.contains("Data limit"))
+        let cap = "<Error><Code>AccessDenied</Code><Message>Transaction cap exceeded</Message></Error>"
+        #expect(GridStore.StoreError.http(403, "v3/manifest.json", body: cap).localizedDescription.contains("Data limit"))
+        #expect(GridStore.StoreError.http(403, "v3/manifest.json", body: "SignatureDoesNotMatch")
+            .localizedDescription.contains("refused access"))
     }
 
     @Test func nearestValidTimeSurvivesANewRun() throws {

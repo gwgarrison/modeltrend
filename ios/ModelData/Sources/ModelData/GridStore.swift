@@ -5,6 +5,7 @@ import Foundation
 /// actor in child tasks, so the caller's main actor is never blocked.
 public actor GridStore {
     public nonisolated let baseURL: URL
+    private let signer: S3Signer?             // private bucket: sign every GET
     private let session: URLSession
     private let cacheDir: URL?
     private var memory: [String: Grid] = [:]   // computed map grids (sums / single steps)
@@ -12,9 +13,10 @@ public actor GridStore {
     private var memoryBytes = 0
     private let memoryLimit: Int
 
-    public init(baseURL: URL, session: URLSession = .shared, cacheDir: URL? = GridStore.defaultCacheDir,
-                memoryLimitBytes: Int = 200 << 20) {
+    public init(baseURL: URL, signer: S3Signer? = nil, session: URLSession = .shared,
+                cacheDir: URL? = GridStore.defaultCacheDir, memoryLimitBytes: Int = 200 << 20) {
         self.baseURL = baseURL
+        self.signer = signer
         self.session = session
         self.cacheDir = cacheDir
         self.memoryLimit = memoryLimitBytes
@@ -38,16 +40,25 @@ public actor GridStore {
     }
 
     public enum StoreError: Error, LocalizedError {
-        case http(Int, String)
+        case http(Int, String, body: String = "")
 
         public var errorDescription: String? {
             switch self {
-            // B2's free tier answers 403 once the daily download cap is reached
-            case .http(403, _): return "Data limit reached for today — try again later."
-            case .http(404, let path): return "Not found on the server: \(path)"
-            case .http(let code, _): return "The data server answered \(code)."
+            // B2's free tier refuses downloads once the daily cap is reached
+            case .http(let code, _, let body) where code == 403 && body.lowercased().contains("cap"):
+                return "Data limit reached for today — try again later."
+            case .http(403, _, _), .http(401, _, _):
+                return "The data server refused access (check the date and time on this device)."
+            case .http(404, let path, _): return "Not found on the server: \(path)"
+            case .http(let code, _, _): return "The data server answered \(code)."
             }
         }
+    }
+
+    private func request(_ path: String) -> URLRequest {
+        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+        signer?.sign(&req)
+        return req
     }
 
     /// Disk cache folder for this base URL: host plus the URL's path, so two buckets on the
@@ -80,10 +91,10 @@ public actor GridStore {
     // MARK: manifest
 
     public func manifest() async throws -> Manifest {
-        var req = URLRequest(url: baseURL.appendingPathComponent(GridPath.manifest))
+        var req = request(GridPath.manifest)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, resp) = try await session.data(for: req)
-        try Self.check(resp, GridPath.manifest)
+        try Self.check(resp, data, GridPath.manifest)
         return try Manifest.decode(data)
     }
 
@@ -93,8 +104,8 @@ public actor GridStore {
     public func fileData(_ path: String) async throws -> Data {
         let local = cacheRoot?.appendingPathComponent(path)
         if let local, let d = try? Data(contentsOf: local) { return d }
-        let (data, resp) = try await session.data(from: baseURL.appendingPathComponent(path))
-        try Self.check(resp, path)
+        let (data, resp) = try await session.data(for: request(path))
+        try Self.check(resp, data, path)
         if let local {
             try? FileManager.default.createDirectory(at: local.deletingLastPathComponent(),
                                                      withIntermediateDirectories: true)
@@ -158,9 +169,9 @@ public actor GridStore {
         }
     }
 
-    private static func check(_ resp: URLResponse, _ path: String) throws {
+    private static func check(_ resp: URLResponse, _ data: Data, _ path: String) throws {
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
-            throw StoreError.http(h.statusCode, path)
+            throw StoreError.http(h.statusCode, path, body: String(decoding: data.prefix(500), as: UTF8.self))
         }
     }
 }

@@ -4,8 +4,9 @@
     uv run python -m pipeline.verify ./out --png hrrr:t2m:6            # one field/step of the newest run
     uv run python -m pipeline.verify ./out --window gfs:2026120418     # apcp window totals, all runs
     uv run python -m pipeline.verify ./out --root v2 ...                # read an older layout (v2 periods)
-    uv run python -m pipeline.verify https://f005.backblazeb2.com/file/<bucket>/ [--window …]
-        # published data: manifest + each model's newest step only (downloads are capped)
+    uv run python -m pipeline.verify b2 --quick [--window …]   # the bucket (B2_* env vars)
+    uv run python -m pipeline.verify http://localhost:8000/ ...  # any HTTP base URL
+        # remote: manifest + each model's newest step only (downloads are capped)
 """
 
 from __future__ import annotations
@@ -33,8 +34,19 @@ def _is_url(base) -> bool:
     return isinstance(base, str) and base.startswith(("http://", "https://"))
 
 
+def _is_remote(base) -> bool:
+    from .store import S3Store
+    return _is_url(base) or isinstance(base, S3Store)
+
+
 def read_bytes(base, rel: str) -> bytes:
-    """`base` is a local folder or a public base URL."""
+    """`base` is a local folder, an HTTP base URL, or an S3Store (private bucket)."""
+    from .store import S3Store
+    if isinstance(base, S3Store):
+        data = base.get(rel)
+        if data is None:
+            raise FileNotFoundError(rel)
+        return data
     if _is_url(base):
         req = urllib.request.Request(base.rstrip("/") + "/" + rel, headers={"User-Agent": "modeltrend-verify"})
         try:
@@ -235,7 +247,7 @@ def png(base: Path, spec: str, dest: Path):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("out")
+    p.add_argument("out", help="local folder, http(s) base URL, or 'b2' (bucket from B2_* env vars)")
     p.add_argument("--png", action="append", default=[], help="model:field:fhr (newest run)")
     p.add_argument("--window", help="model:YYYYMMDDHH — print apcp window totals per run")
     p.add_argument("--point", help="lat,lon — with --window, print the app's headline numbers there")
@@ -244,8 +256,12 @@ def main(argv=None):
     a = p.parse_args(argv)
     global ROOT
     ROOT = a.root
-    base = a.out if _is_url(a.out) else Path(a.out)
-    rc = check_remote(base, a.quick) if _is_url(base) else check(base)
+    if a.out == "b2":
+        from .store import S3Store
+        base = S3Store.from_env()
+    else:
+        base = a.out if _is_url(a.out) else Path(a.out)
+    rc = check_remote(base, a.quick) if _is_remote(base) else check(base)
     for s in a.png:
         png(base, s, base / "debug" / f"{s.replace(':', '_')}.png")
     if a.window:
