@@ -15,6 +15,19 @@ public struct FieldDisplay: Sendable {
 
     public func convert(_ v: Float) -> Float { affine.apply(v) }
 
+    /// Units as words, for the legend (the field name is already on the selected chip).
+    public var unitName: String {
+        switch id {
+        case FieldID.apcp: return "inches"
+        case FieldID.snow10: return "inches · 10:1 ratio"
+        case FieldID.t2m: return "°F"
+        case FieldID.refc: return "dBZ"
+        case FieldID.gust: return "mph"
+        case FieldID.z500: return "dam"
+        default: return unitLabel.trimmingCharacters(in: .whitespaces)
+        }
+    }
+
     public var changeScale: ColorScale { .diverging(limit: changeLimit, positiveIsBlue: positiveIsBlue) }
 
     public static func of(_ field: String) -> FieldDisplay {

@@ -84,7 +84,7 @@ struct Legend: View {
             HStack {
                 Text(label(scale.stops.first?.value))
                 Spacer()
-                Text(mode == .change ? changeHint : display.name)
+                Text(mode == .change ? changeHint : display.unitName)
                 Spacer()
                 Text(label(scale.stops.last?.value))
             }
