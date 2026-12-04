@@ -43,7 +43,7 @@ jobs:
       - run: uv sync --frozen --no-dev
       - id: cron
         # exit 1 = a model failed, 2 = stale data; either fails the run, and GitHub emails you
-        run: uv run python -m pipeline.cron --store b2 --budget "${{ inputs.budget || '40' }}"
+        run: uv run --no-dev python -m pipeline.cron --store b2 --budget "${{ inputs.budget || '40' }}"
       - name: Verify published data (only when something changed; few downloads)
         if: steps.cron.outputs.published == 'true'
-        run: uv run python -m pipeline.verify b2 --quick
+        run: uv run --no-dev python -m pipeline.verify b2 --quick
