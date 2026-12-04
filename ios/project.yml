@@ -22,6 +22,9 @@ targets:
       path: Config/Info.plist
       properties:
         CFBundleDisplayName: ModelTrend
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false  # HTTPS + request signing only (exempt)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocationWhenInUseUsageDescription: Shows how the forecast for your location is changing from run to run.

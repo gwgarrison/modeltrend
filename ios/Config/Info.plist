@@ -17,15 +17,17 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>DataReadKey</key>
 	<string>$(DATA_READ_KEY)</string>
 	<key>DataReadKeyID</key>
 	<string>$(DATA_READ_KEY_ID)</string>
 	<key>DevDataBaseURL</key>
 	<string>http://$(DEV_DATA_HOST):8000/</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

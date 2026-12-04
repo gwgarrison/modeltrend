@@ -34,6 +34,16 @@ xcrun simctl io <udid> screenshot shot.png
 # device: app arguments go after `--`; --console shows the DEBUG per-tile render timings
 xcrun devicectl device process launch --device <udid> --terminate-existing --console com.manicmutt.modeltrend -- -autoplay YES
 ```
+TestFlight (Release archive → App Store Connect; build number must increase every upload):
+```
+BN=$(date +%Y%m%d%H%M)
+xcodebuild -scheme ModelTrend -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath build/ModelTrend-$BN.xcarchive -allowProvisioningUpdates CURRENT_PROJECT_VERSION=$BN archive
+xcodebuild -exportArchive -archivePath build/ModelTrend-$BN.xcarchive \
+  -exportOptionsPlist Config/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
+```
+Version shown to users: `MARKETING_VERSION` in project.yml.
+
 Dev launch arguments: `-initialModel`, `-initialField`, `-initialMode Change`, `-initialValidHours N`,
 `-initialRegion lat,lon,span`, `-showGridCells YES`, `-skipLocation YES`, `-autoplay YES`,
 `-renderer cpu` (force the CPU fallback).
