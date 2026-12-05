@@ -4,7 +4,7 @@ ModelTrend shows how weather model forecasts change from run to run. Pick a time
 each recent run of the GFS, ECMWF, or HRRR model predicted for that moment.
 
 ## Contact
-Email **CONTACT_EMAIL**. Please include your iPhone model, iOS version, and the app version
+Email **darwingarrison2012@gmail.com**. Please include your iPhone model, iOS version, and the app version
 (shown in the app under the settings button → About & data credits).
 
 ## Frequently asked questions

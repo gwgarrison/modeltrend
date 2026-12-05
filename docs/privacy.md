@@ -39,4 +39,4 @@ ModelTrend does not knowingly collect information from anyone, including childre
 If this policy changes, the updated version will be posted on this page with a new date.
 
 ## Contact
-Questions: CONTACT_EMAIL
+Questions: darwingarrison2012@gmail.com
