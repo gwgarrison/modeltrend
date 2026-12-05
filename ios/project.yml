@@ -37,6 +37,9 @@ targets:
         ProdDataBaseURL: https://s3.us-west-004.backblazeb2.com/modeltrend-data/
         DataReadKeyID: $(DATA_READ_KEY_ID)
         DataReadKey: $(DATA_READ_KEY)
+        # Linked from Advanced → About (hidden while empty). Also required in App Store Connect.
+        SupportURL: ""
+        PrivacyURL: ""
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.manicmutt.modeltrend
@@ -46,3 +49,6 @@ targets:
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
+      configs:
+        Release:
+          DEV_DATA_HOST: localhost  # keep the Mac's hostname out of shipped builds

@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var app
     @State private var showAdvanced = false
+    @State private var showAbout = DevHooks.bool("showAbout")  // screenshot hook
 
     var body: some View {
         ZStack {
@@ -36,6 +37,7 @@ struct ContentView: View {
         }
         .animation(.easeInOut, value: app.notice)
         .sheet(isPresented: $showAdvanced) { AdvancedSheet() }
+        .sheet(isPresented: $showAbout) { NavigationStack { AboutView() } }
     }
 }
 
@@ -68,6 +70,7 @@ struct HeadlineCard: View {
 
     private var subtitle: String {
         let place = app.pointName ?? String(format: "%.2f, %.2f", app.point.latitude, app.point.longitude)
-        return "\(place) · \(ModelName.display(app.model)) · long-press the map to move the point"
+        let model = app.model == "ecmwf" ? "ECMWF data © ECMWF, CC BY 4.0" : ModelName.display(app.model)
+        return "\(place) · \(model) · long-press the map to move the point"
     }
 }

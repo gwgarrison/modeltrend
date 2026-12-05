@@ -37,8 +37,12 @@
 	<string>Loads forecast data from your Mac during development.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Shows how the forecast for your location is changing from run to run.</string>
+	<key>PrivacyURL</key>
+	<string></string>
 	<key>ProdDataBaseURL</key>
 	<string>https://s3.us-west-004.backblazeb2.com/modeltrend-data/</string>
+	<key>SupportURL</key>
+	<string></string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

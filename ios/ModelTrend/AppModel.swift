@@ -109,24 +109,21 @@ final class AppModel {
                 await self?.refreshIfStale()
             }
         }
-        if UserDefaults.standard.bool(forKey: "skipLocation") { return }  // dev hook: no prompt in screenshots
+        if DevHooks.bool("skipLocation") { return }  // no prompt in screenshots
         if let fix = await Location.currentFix() {
             pointName = nil
             point = fix
         }
     }
 
-    /// Dev hook for screenshots: `simctl launch … -initialModel hrrr -initialField t2m -initialMode Change`
-    /// `-initialValidHours 24 -showGridCells YES -skipLocation YES -autoplay YES` (and `-initialRegion lat,lon,span` in MapView)
-    /// (launch arguments land in UserDefaults' argument domain; nothing is persisted).
+    /// Screenshot hooks (see `DevHooks`; Debug builds only).
     private func applyLaunchArguments() {
-        let d = UserDefaults.standard
-        if let m = d.string(forKey: "initialModel"), availableModels.contains(m) { model = m }
-        if let f = d.string(forKey: "initialField"), availableFields.contains(f) { field = f }
-        if let s = d.string(forKey: "initialMode"), let m = MapMode(rawValue: s) { mode = m }
-        if d.bool(forKey: "showGridCells") { showGridCells = true }
-        if d.object(forKey: "initialValidHours") != nil, let first = runs.first {
-            let target = first.initTime.addingTimeInterval(Double(d.integer(forKey: "initialValidHours")) * 3600)
+        if let m = DevHooks.string("initialModel"), availableModels.contains(m) { model = m }
+        if let f = DevHooks.string("initialField"), availableFields.contains(f) { field = f }
+        if let s = DevHooks.string("initialMode"), let m = MapMode(rawValue: s) { mode = m }
+        if DevHooks.bool("showGridCells") { showGridCells = true }
+        if let hours = DevHooks.integer("initialValidHours"), let first = runs.first {
+            let target = first.initTime.addingTimeInterval(Double(hours) * 3600)
             if let k = validTimes.firstIndex(of: target) { validIndex = k }
         }
     }
@@ -233,7 +230,7 @@ final class AppModel {
                 if self.runIndex >= self.frameCount { self.runIndex = 0 }
                 self.showFrame()
                 self.updateHeadline()
-                if UserDefaults.standard.bool(forKey: "autoplay"), !self.isPlaying { self.togglePlay() }  // dev hook
+                if DevHooks.bool("autoplay"), !self.isPlaying { self.togglePlay() }
             } catch {
                 // A newer selection cancelled this load (URLSession reports that as URLError.cancelled).
                 if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { return }

@@ -28,7 +28,7 @@ cd ios && xcodegen generate            # after editing project.yml (never hand-e
 xcodebuild -scheme ModelTrend -destination 'platform=iOS Simulator,id=<udid>' -derivedDataPath build build
 # serve pipeline output for the app (from repo root):
 python3 -m http.server 8000 --bind 0.0.0.0 -d pipeline/out
-# screenshot helpers (launch args are a dev hook in AppModel.applyLaunchArguments):
+# screenshot helpers (launch args: see DevHooks.swift; Debug builds only):
 xcrun simctl launch --terminate-running-process <udid> com.manicmutt.modeltrend -initialModel hrrr -initialField t2m -initialMode Change
 xcrun simctl io <udid> screenshot shot.png
 # device: app arguments go after `--`; --console shows the DEBUG per-tile render timings
@@ -47,6 +47,14 @@ Version shown to users: `MARKETING_VERSION` in project.yml.
 Dev launch arguments: `-initialModel`, `-initialField`, `-initialMode Change`, `-initialValidHours N`,
 `-initialRegion lat,lon,span`, `-showGridCells YES`, `-skipLocation YES`, `-autoplay YES`,
 `-renderer cpu` (force the CPU fallback).
+`-dataSource dev`, `-showAbout YES`. All go through `DevHooks`, which reads nothing in Release builds
+(TestFlight/App Store); the Advanced → Data source section is Debug-only too, so Release always uses
+the cloud bucket. Release also sets `DEV_DATA_HOST = localhost` so the Mac's hostname isn't shipped.
+
+App Store items: Advanced → About & data credits (`AboutView`: NOAA credit, ECMWF CC BY 4.0
+attribution, licence link, disclaimer, modifications note; ECMWF is also credited in the headline
+subtitle while ECMWF is shown). `SupportURL` / `PrivacyURL` in project.yml link from About once set.
+Page drafts: `../docs/support.md`, `../docs/privacy.md`.
 (Simulator names are ambiguous across runtimes; use `xcrun simctl list devices` and pass `id=`.)
 
 ## Project file

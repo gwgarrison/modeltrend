@@ -14,13 +14,13 @@ struct MapView: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
-        map.showsUserLocation = !UserDefaults.standard.bool(forKey: "skipLocation")  // dev hook
+        map.showsUserLocation = !DevHooks.bool("skipLocation")
         map.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = MKStandardMapConfiguration(emphasisStyle: .muted)
         var region = MKCoordinateRegion(center: .init(latitude: 38.5, longitude: -96),
                                         span: .init(latitudeDelta: 30, longitudeDelta: 60))
         // Dev hook for screenshots: `-initialRegion lat,lon,spanDegrees`
-        if let r = UserDefaults.standard.string(forKey: "initialRegion")?.split(separator: ",").compactMap({ Double($0) }),
+        if let r = DevHooks.string("initialRegion")?.split(separator: ",").compactMap({ Double($0) }),
            r.count == 3 {
             region = MKCoordinateRegion(center: .init(latitude: r[0], longitude: r[1]),
                                         span: .init(latitudeDelta: r[2], longitudeDelta: r[2]))

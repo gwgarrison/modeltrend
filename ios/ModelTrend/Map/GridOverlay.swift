@@ -24,7 +24,7 @@ final class GridOverlay: NSObject, MKOverlay, @unchecked Sendable {
 /// and detail follows the zoom. MapKit calls `draw` on background threads, concurrently.
 final class GridOverlayRenderer: MKOverlayRenderer, @unchecked Sendable {
     /// Shared across renderers: compiled pipeline + texture cache. `-renderer cpu` forces the fallback.
-    static let engine = LayerRenderer(preferGPU: UserDefaults.standard.string(forKey: "renderer") != "cpu")
+    static let engine = LayerRenderer(preferGPU: DevHooks.string("renderer") != "cpu")
     private static let log = Logger(subsystem: "com.manicmutt.modeltrend", category: "render")
     private static let maxTilePixels = 1024.0
 

@@ -38,6 +38,10 @@ struct AdvancedSheet: View {
                     Text("Grid cells shows each model grid point as a flat square instead of blending between them.")
                 }
                 Section {
+                    NavigationLink("About & data credits") { AboutView() }
+                }
+                #if DEBUG
+                Section {
                     TextField("Base URL", text: $urlText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -54,6 +58,7 @@ struct AdvancedSheet: View {
                 } footer: {
                     Text("Mac dev server: run `python3 -m http.server 8000 --bind 0.0.0.0 -d pipeline/out` on the Mac.")
                 }
+                #endif
             }
             .navigationTitle("Advanced")
             .toolbar { Button("Done") { dismiss() } }

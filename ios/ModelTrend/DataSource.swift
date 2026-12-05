@@ -6,7 +6,8 @@ import ModelData
 ///   read with a read-only key (`DataReadKeyID`/`DataReadKey`, from Local.xcconfig).
 /// - Mac dev server: `python3 -m http.server 8000 -d pipeline/out` on the Mac. The simulator
 ///   reaches it as localhost; a phone uses the Mac's Bonjour name from `DEV_DATA_HOST`
-///   (Local.xcconfig). Chosen under Advanced, or with the launch argument `-dataSource dev`.
+///   (Local.xcconfig). Chosen under Advanced, or with the launch argument `-dataSource dev`
+///   (Debug builds only).
 enum DataSource {
     private static let key = "dataBaseURL"
 
@@ -46,14 +47,16 @@ enum DataSource {
     }
 
     static var defaultURL: URL {
-        if UserDefaults.standard.string(forKey: "dataSource") == "dev" { return devURL }
+        if DevHooks.string("dataSource") == "dev" { return devURL }
         return cloudURL ?? devURL
     }
 
+    /// Debug builds: a saved override (Advanced → Data source) or `-dataSource dev`.
+    /// Release builds: always the default (cloud); the Data source section isn't shown.
     static var baseURL: URL {
         get {
-            if UserDefaults.standard.string(forKey: "dataSource") == "dev" { return devURL }  // dev hook wins
-            if let s = UserDefaults.standard.string(forKey: key), let u = URL(string: s) { return u }
+            if DevHooks.string("dataSource") == "dev" { return devURL }  // dev hook wins
+            if DevHooks.enabled, let s = UserDefaults.standard.string(forKey: key), let u = URL(string: s) { return u }
             return defaultURL
         }
         set { UserDefaults.standard.set(newValue.absoluteString, forKey: key) }
