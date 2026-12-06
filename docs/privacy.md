@@ -1,3 +1,5 @@
+<!-- Published at https://manicmutt.com/modeltrend-privacy/ (the live page is the source of truth; edit it in WordPress). -->
+
 # ModelTrend Privacy Policy
 
 *Last updated: December 5, 2026*

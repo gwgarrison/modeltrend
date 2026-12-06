@@ -1,3 +1,5 @@
+<!-- Published at https://manicmutt.com/modeltrend-support/ (the live page is the source of truth; edit it in WordPress). -->
+
 # ModelTrend Support
 
 ModelTrend shows how weather model forecasts change from run to run. Pick a time, and see what
@@ -37,4 +39,4 @@ The free data service has a daily limit. Data will be available again the next d
 GFS and HRRR data: NOAA/NCEP. ECMWF data: © European Centre for Medium-Range Weather Forecasts
 (ECMWF), CC BY 4.0. Full credits are in the app under About & data credits.
 
-[Privacy Policy](PRIVACY_URL)
+[Privacy Policy](https://manicmutt.com/modeltrend-privacy/)

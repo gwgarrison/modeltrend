@@ -38,11 +38,11 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Shows how the forecast for your location is changing from run to run.</string>
 	<key>PrivacyURL</key>
-	<string></string>
+	<string>https://manicmutt.com/modeltrend-privacy/</string>
 	<key>ProdDataBaseURL</key>
 	<string>https://s3.us-west-004.backblazeb2.com/modeltrend-data/</string>
 	<key>SupportURL</key>
-	<string></string>
+	<string>https://manicmutt.com/modeltrend-support/</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

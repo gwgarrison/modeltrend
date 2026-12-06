@@ -38,8 +38,8 @@ targets:
         DataReadKeyID: $(DATA_READ_KEY_ID)
         DataReadKey: $(DATA_READ_KEY)
         # Linked from Advanced → About (hidden while empty). Also required in App Store Connect.
-        SupportURL: ""
-        PrivacyURL: ""
+        SupportURL: https://manicmutt.com/modeltrend-support/
+        PrivacyURL: https://manicmutt.com/modeltrend-privacy/
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.manicmutt.modeltrend
