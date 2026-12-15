@@ -52,6 +52,38 @@ def test_s3_headers_and_manifest_cached(s3):
     assert s3.exists("anything") is None  # never spends a request on existence
 
 
+
+class FlakyClient:
+    """Stands in for the boto3 client: put_object drops the connection `failures` times."""
+    def __init__(self, failures):
+        self.failures = failures
+        self.puts = []
+
+    def put_object(self, **kw):
+        from botocore.exceptions import ConnectionClosedError
+        if self.failures:
+            self.failures -= 1
+            raise ConnectionClosedError(endpoint_url="https://b2.example/bucket/key")
+        self.puts.append(kw["Key"])
+
+
+def test_s3_put_retries_dropped_connections():
+    slept = []
+    store = S3Store("b", FlakyClient(failures=2), retry_delays=(2, 5, 15), sleep=slept.append)
+    store.put("v3/gfs/2026121418/snow10/f012.bin", b"abc", "application/octet-stream", GRID_CACHE_CONTROL)
+    assert store.client.puts == ["v3/gfs/2026121418/snow10/f012.bin"]
+    assert slept == [2, 5] and store.stats["put"] == 1 and store.stats["retry"] == 2
+
+
+def test_s3_put_gives_up_after_last_retry():
+    from botocore.exceptions import ConnectionClosedError
+    slept = []
+    store = S3Store("b", FlakyClient(failures=3), retry_delays=(2, 5), sleep=slept.append)
+    with pytest.raises(ConnectionClosedError):
+        store.put("v3/x/f.bin", b"abc", "application/octet-stream", GRID_CACHE_CONTROL)
+    assert slept == [2, 5] and store.stats["put"] == 0
+
+
 class Recorder(LocalStore):
     """Local store that records the order of operations."""
     def __init__(self, root):

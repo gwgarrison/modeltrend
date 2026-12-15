@@ -10,14 +10,26 @@ manifest (once, then cached) and the totals needed to resume a run.
 from __future__ import annotations
 
 import fcntl
+import logging
 import os
 import shutil
+import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Iterator, Protocol
+from typing import Callable, Iterator, Protocol, TypeVar
+
+log = logging.getLogger(__name__)
+T = TypeVar("T")
 
 GRID_CACHE_CONTROL = "public, max-age=31536000, immutable"  # grids never change (spec §1)
 MANIFEST_CACHE_CONTROL = "public, max-age=60"                # spec §1: ≈ 60 s
+
+# B2 now and then drops a connection mid-request ("Connection was closed before we received a
+# valid response"). botocore retries, but its 5 attempts all land within about a second, so a
+# hiccup of a few seconds still failed a whole model (scheduled runs on Dec 6, 7 and 14, 2026).
+# Every bucket call here is idempotent (same key, same bytes; deletes of exact keys), so S3Store
+# retries connection-level errors again on a slower clock: about 50 s in all before giving up.
+RETRY_DELAYS_S = (2, 5, 15, 30)
 
 
 class Store(Protocol):
@@ -74,11 +86,29 @@ class S3Store:
     `concurrency` group, so manifest read-modify-write needs no lock and the manifest can be
     cached in memory after the first read."""
 
-    def __init__(self, bucket: str, client):
+    def __init__(self, bucket: str, client, retry_delays: tuple[float, ...] = RETRY_DELAYS_S,
+                 sleep: Callable[[float], None] = time.sleep):
         self.bucket = bucket
         self.client = client
+        self.retry_delays = retry_delays
+        self._sleep = sleep
         self._manifests: dict[str, bytes | None] = {}
-        self.stats = {"put": 0, "get": 0, "delete": 0}
+        self.stats = {"put": 0, "get": 0, "delete": 0, "retry": 0}
+
+    def _retrying(self, what: str, call: Callable[[], T]) -> T:
+        """Run `call`, retrying dropped connections and timeouts (not HTTP errors such as 403)."""
+        from botocore.exceptions import ConnectionError as BotoConnectionError, HTTPClientError
+
+        for delay in (*self.retry_delays, None):
+            try:
+                return call()
+            except (BotoConnectionError, HTTPClientError) as e:
+                if delay is None:
+                    raise
+                self.stats["retry"] += 1
+                log.warning("%s: %s; retrying in %g s", what, type(e).__name__, delay)
+                self._sleep(delay)
+        raise AssertionError("unreachable")
 
     @classmethod
     def from_env(cls) -> S3Store:
@@ -98,8 +128,8 @@ class S3Store:
         return cls(os.environ["B2_BUCKET"], client)
 
     def put(self, key: str, data: bytes, content_type: str, cache_control: str) -> None:
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=data,
-                               ContentType=content_type, CacheControl=cache_control)
+        self._retrying(f"put {key}", lambda: self.client.put_object(
+            Bucket=self.bucket, Key=key, Body=data, ContentType=content_type, CacheControl=cache_control))
         self.stats["put"] += 1
         if key.endswith("manifest.json"):
             self._manifests[key] = data
@@ -108,10 +138,13 @@ class S3Store:
         if key.endswith("manifest.json") and key in self._manifests:
             return self._manifests[key]
         self.stats["get"] += 1
-        try:
-            data = self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
-        except self.client.exceptions.NoSuchKey:
-            data = None
+        def fetch() -> bytes | None:
+            try:
+                return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+            except self.client.exceptions.NoSuchKey:
+                return None
+
+        data = self._retrying(f"get {key}", fetch)
         if key.endswith("manifest.json"):
             self._manifests[key] = data
         return data
@@ -122,8 +155,8 @@ class S3Store:
     def remove_run(self, prefix: str, keys: list[str]) -> None:
         for i in range(0, len(keys), 1000):  # DeleteObjects takes up to 1000 keys
             chunk = keys[i:i + 1000]
-            self.client.delete_objects(Bucket=self.bucket,
-                                       Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True})
+            self._retrying(f"delete {len(chunk)} keys under {prefix}", lambda: self.client.delete_objects(
+                Bucket=self.bucket, Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True}))
             self.stats["delete"] += len(chunk)
 
     def lock(self):
