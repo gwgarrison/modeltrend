@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -99,12 +100,21 @@ def step_available(spec: ModelSpec, init: pd.Timestamp, fhr: int) -> bool:
         return False
 
 
-def fetch_step(spec: ModelSpec, init: pd.Timestamp, fhr: int, attempts: int = 3) -> list[Msg] | None:
+# Waits between download attempts. ECMWF's open-data bucket can answer 503 to every request for
+# several seconds (scheduled run of Dec 16, 2026: all 8 prefetch workers failed within 12 s with
+# the old 2 s and 4 s waits). Longer waits, with jitter so the workers don't retry in lockstep,
+# ride out about a minute of that before the model is marked failed.
+FETCH_RETRY_DELAYS_S = (5, 15, 45)
+
+
+def fetch_step(spec: ModelSpec, init: pd.Timestamp, fhr: int,
+               delays: tuple[float, ...] = FETCH_RETRY_DELAYS_S, sleep=time.sleep) -> list[Msg] | None:
     """Download only the needed messages for one step and decode them.
 
     Returns None if the step isn't published (yet). The subset GRIB is deleted
     after decoding so the cache stays small.
     """
+    attempts = len(delays) + 1
     for attempt in range(1, attempts + 1):
         path = None
         try:
@@ -116,8 +126,10 @@ def fetch_step(spec: ModelSpec, init: pd.Timestamp, fhr: int, attempts: int = 3)
         except Exception as e:  # network hiccups (e.g. ECMWF S3 503s)
             if attempt == attempts:
                 raise
-            log.warning("%s %s f%03d attempt %d failed: %s", spec.name, init, fhr, attempt, e)
-            time.sleep(2 * attempt)
+            wait = delays[attempt - 1] * random.uniform(0.75, 1.25)
+            log.warning("%s %s f%03d attempt %d failed: %s; retrying in %.0f s",
+                        spec.name, init, fhr, attempt, e, wait)
+            sleep(wait)
         finally:
             if path is not None:
                 Path(path).unlink(missing_ok=True)
