@@ -25,7 +25,7 @@ class FlakyHerbie:
 @pytest.fixture
 def flaky(monkeypatch, tmp_path):
     state = {"failures": 0}
-    monkeypatch.setattr(sources, "herbie", lambda spec, init, fhr: FlakyHerbie(state, tmp_path))
+    monkeypatch.setattr(sources, "herbie", lambda spec, init, fhr, priority=None: FlakyHerbie(state, tmp_path))
     monkeypatch.setattr(sources, "read_messages", lambda path: ["msg"])
     return state
 
@@ -48,3 +48,31 @@ def test_fetch_step_gives_up_after_last_delay(flaky):
         sources.fetch_step(sources.MODELS["ecmwf"], pd.Timestamp("2026-12-16"), 0,
                            delays=(5, 15), sleep=slept.append)
     assert len(slept) == 2
+
+
+class MirrorHerbie:
+    """Picks the first source in `priority`, like Herbie; downloads fail at the sources in `broken`."""
+
+    def __init__(self, priority, broken, tmp_path, tried):
+        self.grib_source = priority[0]
+        self.grib = self.idx = "present"
+        self.broken, self.tmp_path = broken, tmp_path
+        tried.append(self.grib_source)
+
+    def download(self, search, verbose=False, overwrite=True):
+        if self.grib_source in self.broken:
+            raise RuntimeError(f"503 Server Error at {self.grib_source}")
+        path = self.tmp_path / f"{self.grib_source}.grib2"
+        path.write_bytes(b"grib")
+        return path
+
+
+def test_fetch_step_moves_a_failing_mirror_to_the_back(monkeypatch, tmp_path):
+    tried = []
+    monkeypatch.setattr(sources, "herbie", lambda spec, init, fhr, priority=None:
+                        MirrorHerbie(priority, {"ecmwf", "aws"}, tmp_path, tried))
+    monkeypatch.setattr(sources, "read_messages", lambda path: [path.stem])
+    msgs = sources.fetch_step(sources.MODELS["ecmwf"], pd.Timestamp("2026-12-16 12:00"), 6,
+                              delays=(5, 15, 45), sleep=lambda s: None)
+    assert msgs == ["azure"]
+    assert tried == ["ecmwf", "aws", "azure"]  # each broken mirror tried once, then Azure

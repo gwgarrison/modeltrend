@@ -84,6 +84,17 @@ def test_s3_put_gives_up_after_last_retry():
     assert slept == [2, 5] and store.stats["put"] == 0
 
 
+
+def test_b2_client_gives_up_connecting_quickly(monkeypatch):
+    from pipeline.store import B2_CONNECT_TIMEOUT_S
+    for k, v in {"B2_ENDPOINT": "https://s3.example.invalid", "B2_KEY_ID": "id",
+                 "B2_APP_KEY": "key", "B2_BUCKET": "bucket"}.items():
+        monkeypatch.setenv(k, v)  # never a real account
+    cfg = S3Store.from_env().client.meta.config
+    assert cfg.connect_timeout == B2_CONNECT_TIMEOUT_S == 10
+    assert cfg.read_timeout == 60
+
+
 class Recorder(LocalStore):
     """Local store that records the order of operations."""
     def __init__(self, root):

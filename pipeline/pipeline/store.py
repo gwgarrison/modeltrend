@@ -30,6 +30,8 @@ MANIFEST_CACHE_CONTROL = "public, max-age=60"                # spec §1: ≈ 60 
 # Every bucket call here is idempotent (same key, same bytes; deletes of exact keys), so S3Store
 # retries connection-level errors again on a slower clock: about 50 s in all before giving up.
 RETRY_DELAYS_S = (2, 5, 15, 30)
+B2_CONNECT_TIMEOUT_S = 10
+B2_READ_TIMEOUT_S = 60  # botocore's default; grids are small, so a stalled read is a dead connection
 
 
 class Store(Protocol):
@@ -122,6 +124,11 @@ class S3Store:
             "s3", endpoint_url=os.environ["B2_ENDPOINT"],
             aws_access_key_id=os.environ["B2_KEY_ID"], aws_secret_access_key=os.environ["B2_APP_KEY"],
             config=Config(retries={"max_attempts": 5, "mode": "standard"},
+                          # When B2 can't be reached at all, botocore's default 60 s connect timeout
+                          # (per address, per attempt, times the retries below) let the first
+                          # manifest read hang ~24 min per try; the Dec 17, 2026 run hit the 55 min
+                          # job limit and was cancelled with no clear error. 10 s fails in minutes.
+                          connect_timeout=B2_CONNECT_TIMEOUT_S, read_timeout=B2_READ_TIMEOUT_S,
                           # B2 rejects the newer default checksum headers on some calls
                           request_checksum_calculation="when_required",
                           response_checksum_validation="when_required"))

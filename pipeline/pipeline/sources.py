@@ -87,9 +87,9 @@ MODELS: dict[str, ModelSpec] = {
 }
 
 
-def herbie(spec: ModelSpec, init: pd.Timestamp, fhr: int) -> Herbie:
-    return Herbie(init, fxx=fhr, priority=list(spec.priority), save_dir=SAVE_DIR, verbose=False,
-                  **spec.herbie_kw)
+def herbie(spec: ModelSpec, init: pd.Timestamp, fhr: int, priority: list[str] | None = None) -> Herbie:
+    return Herbie(init, fxx=fhr, priority=list(priority or spec.priority), save_dir=SAVE_DIR,
+                  verbose=False, **spec.herbie_kw)
 
 
 def step_available(spec: ModelSpec, init: pd.Timestamp, fhr: int) -> bool:
@@ -105,6 +105,9 @@ def step_available(spec: ModelSpec, init: pd.Timestamp, fhr: int) -> bool:
 # the old 2 s and 4 s waits). Longer waits, with jitter so the workers don't retry in lockstep,
 # ride out about a minute of that before the model is marked failed.
 FETCH_RETRY_DELAYS_S = (5, 15, 45)
+# Herbie takes the first source that *lists* the file, so a mirror that lists it but then fails the
+# download (ECMWF's AWS copy on Dec 16, 2026, for over 3 minutes) would be retried forever while
+# the next source (Azure) never got a turn. After a failed download, that source goes to the back.
 
 
 def fetch_step(spec: ModelSpec, init: pd.Timestamp, fhr: int,
@@ -115,10 +118,12 @@ def fetch_step(spec: ModelSpec, init: pd.Timestamp, fhr: int,
     after decoding so the cache stays small.
     """
     attempts = len(delays) + 1
+    order = list(spec.priority)
     for attempt in range(1, attempts + 1):
         path = None
+        H = None
         try:
-            H = herbie(spec, init, fhr)
+            H = herbie(spec, init, fhr, priority=order)
             if H.grib is None or H.idx is None:
                 return None
             path = H.download(spec.search, verbose=False, overwrite=True)
@@ -126,9 +131,14 @@ def fetch_step(spec: ModelSpec, init: pd.Timestamp, fhr: int,
         except Exception as e:  # network hiccups (e.g. ECMWF S3 503s)
             if attempt == attempts:
                 raise
+            failed_source = getattr(H, "grib_source", None)
+            if failed_source in order and len(order) > 1:
+                order.remove(failed_source)
+                order.append(failed_source)
             wait = delays[attempt - 1] * random.uniform(0.75, 1.25)
-            log.warning("%s %s f%03d attempt %d failed: %s; retrying in %.0f s",
-                        spec.name, init, fhr, attempt, e, wait)
+            log.warning("%s %s f%03d attempt %d failed%s: %s; retrying in %.0f s (next: %s)",
+                        spec.name, init, fhr, attempt, f" at {failed_source}" if failed_source else "",
+                        e, wait, order[0])
             sleep(wait)
         finally:
             if path is not None:
